@@ -1,0 +1,142 @@
+--- a/client/src/components/KlausurplanWorkspace.jsx
++++ b/client/src/components/KlausurplanWorkspace.jsx
+@@ -1,7 +1,7 @@
+ import { createPortal } from '../lib/workspaceSurface';
+ import { useEffect, useRef, useState } from 'react';
+-import { getKlausurplanFolder, getFiles, uploadFile } from '../lib/api';
+-import FilePreview from './FilePreview';
++import { getKlausurplanFolder, getFiles, uploadFile, renameFile, deleteFile, setFileTitle } from '../lib/api';
++import KlausurplanDocumentPreview from './KlausurplanDocumentPreview';
+ 
+ const DOCUMENTS = [
+   { label: '1. Quartal', filename: 'Klausurplan_8_9-10_2026-27 1. Quartal.docx' },
+@@ -21,8 +21,53 @@
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState('');
+   const [status, setStatus] = useState('');
++  const [editingFile, setEditingFile] = useState(null);
++  const [draftName, setDraftName] = useState('');
++  const [expandedFiles, setExpandedFiles] = useState({});
++  const renameTriggerRef = useRef(null);
+   const inputRef = useRef(null);
+   const operationRef = useRef(false);
++
++  const finishRename = () => { setEditingFile(null); };
++  useEffect(() => {
++    if (!editingFile && !busy) renameTriggerRef.current?.focus();
++  }, [editingFile, busy]);
++
++  const saveName = async (event) => {
++    event.preventDefault();
++    if (!editingFile || operationRef.current) return;
++    const isTitle = editingFile.mode === 'title';
++    if (isTitle && (!draftName.trim() || draftName.length > 240 || /[\u0000-\u001f\u007f-\u009f]/.test(draftName))) {
++      setError('Ungültiger Dokumenttitel: 1 bis 240 Zeichen, keine Steuerzeichen.');
++      return;
++    }
++    if (!draftName.trim()) return;
++    const name = isTitle ? draftName.trim() : `${draftName.trim()}${editingFile.extension}`;
++    if (name === (isTitle ? editingFile.file.title : editingFile.file.original_name)) { finishRename(); return; }
++    operationRef.current = true; setBusy(true); setError(''); setStatus('');
++    try {
++      const updated = await (isTitle ? setFileTitle : renameFile)(editingFile.file.id, name);
++      setFiles(current => current.map(file => file.id === updated.id ? updated : file));
++      setSelectedFile(current => current?.id === updated.id ? updated : current);
++      finishRename(); setStatus(isTitle ? `Dokumenttitel „${updated.title}“ wurde gespeichert.` : `Dokument wurde in „${updated.original_name}“ umbenannt.`);
++    } catch (error) {
++      setError(error.response?.data?.error || 'Umbenennen fehlgeschlagen.');
++    } finally { operationRef.current = false; setBusy(false); }
++  };
++
++  const removeFile = async (file) => {
++    if (operationRef.current || !window.confirm(`„${file.original_name}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.`)) return;
++    operationRef.current = true; setBusy(true); setError(''); setStatus('');
++    try {
++      await deleteFile(file.id);
++      setFiles(current => current.filter(item => item.id !== file.id));
++      setSelectedFile(current => current?.id === file.id ? null : current);
++      setEditingFile(current => current?.file.id === file.id ? null : current);
++      setStatus(`„${file.original_name}“ wurde gelöscht.`);
++    } catch (error) {
++      setError(error.response?.data?.error || 'Löschen fehlgeschlagen.');
++    } finally { operationRef.current = false; setBusy(false); }
++  };
+ 
+   const addFiles = async (event) => {
+     const incoming = Array.from(event.target.files || []);
+@@ -100,7 +145,37 @@
+               <article key={document.file ? `upload-${document.file.id}` : document.filename} className="lm-klausurplan-document">
+-                <span aria-hidden="true">▤</span>
+-                <div><strong>{document.label}</strong><small>{file ? file.original_name : 'Noch nicht verfügbar'}</small></div>
++                <div><strong>{file?.title || document.label}</strong>{expandedFiles[file?.id] && <small>{file ? file.original_name : 'Noch nicht verfügbar'}</small>}</div>
++                {file && <button type="button" disabled={busy} aria-expanded={!!expandedFiles[file.id]} aria-controls={`document-actions-${file.id}`} onClick={() => {
++                  if (editingFile?.file.id === file.id) finishRename();
++                  renameTriggerRef.current = null;
++                  setExpandedFiles(current => ({ ...current, [file.id]: !current[file.id] }));
++                }}>edit</button>}
+-                {file ? <button type="button" onClick={() => setSelectedFile(file)}>Öffnen</button> : <button type="button" disabled>Nicht verfügbar</button>}
++                {file && expandedFiles[file.id] ? <div id={`document-actions-${file.id}`} className="lm-klausurplan-actions">
++                  <button type="button" disabled={busy} onClick={() => setSelectedFile(file)}>Öffnen</button>
++                  <button type="button" disabled={busy} onClick={event => {
++                    if (operationRef.current) return;
++                    renameTriggerRef.current = event.currentTarget;
++                    setEditingFile({ file, mode: 'title' });
++                    setDraftName(file.title || document.label);
++                    setError(''); setStatus('');
++                  }}>Titel bearbeiten</button>
++                  <button type="button" disabled={busy} aria-expanded={editingFile?.file.id === file.id} onClick={event => {
++                    if (operationRef.current) return;
++                    renameTriggerRef.current = event.currentTarget;
++                    const dot = file.original_name.lastIndexOf('.');
++                    setEditingFile({ file, extension: dot > 0 ? file.original_name.slice(dot) : '' });
++                    setDraftName(dot > 0 ? file.original_name.slice(0, dot) : file.original_name);
++                    setError(''); setStatus('');
++                  }}>Umbenennen</button>
++                  <button type="button" disabled={busy} className="lm-klausurplan-delete" onClick={() => removeFile(file)}>Löschen</button>
++                </div> : null}
++                {expandedFiles[file?.id] && editingFile?.file.id === file?.id && file && <form className="lm-klausurplan-rename" onSubmit={saveName} onKeyDown={event => {
++                  if (event.key === 'Escape' && !operationRef.current) { event.preventDefault(); finishRename(); }
++                }}>
++                  <label>{editingFile.mode === 'title' ? 'Dokumenttitel' : 'Dateiname'} <input aria-label={editingFile.mode === 'title' ? 'Dokumenttitel' : 'Dokumentname'} autoFocus value={draftName} maxLength={editingFile.mode === 'title' ? 240 : 240 - editingFile.extension.length} disabled={busy} onFocus={event => event.target.select()} onChange={event => setDraftName(event.target.value)} /></label>
++                  <span>{editingFile.extension}</span>
++                  <button type="submit" disabled={busy || (editingFile.mode !== 'title' && !draftName.trim())}>Speichern</button>
++                  <button type="button" disabled={busy} onClick={finishRename}>Abbrechen</button>
++                </form>}
+               </article>
+             );
+           })}
+@@ -113,7 +188,7 @@
+       {selectedFile && createPortal(
+         <div className="lm-klausurplan-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedFile(null); }}>
+           <section className="lm-klausurplan-preview-dialog" role="dialog" aria-modal="true" aria-label={`Klausurplan: ${selectedFile.original_name}`}>
+-            <FilePreview file={selectedFile} accent="#0F766E" onClose={() => setSelectedFile(null)} />
++            <KlausurplanDocumentPreview key={selectedFile.id} file={selectedFile} onClose={() => setSelectedFile(null)} />
+           </section>
+         </div>,
+         document.body
+--- a/client/src/index.css
++++ b/client/src/index.css
+@@ -6587,3 +6587,15 @@
+ .lm-klausurplan-upload:disabled { opacity: .5; cursor: not-allowed; }
+ .lm-klausurplan-upload:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+ .lm-klausurplan-upload-note { font-size: 12px; opacity: .7; }
++
++/* Document actions extend only the pinned Klausurplan workspace. */
++.lm-klausurplan-document { flex-wrap: wrap; }
++.lm-klausurplan-document > div:first-of-type { min-width: 0; overflow-wrap: anywhere; }
++.lm-klausurplan-document .lm-klausurplan-actions { display: flex; flex: 1 0 100%; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
++.lm-klausurplan-document .lm-klausurplan-actions button { flex-shrink: 0; }
++.lm-klausurplan-document .lm-klausurplan-delete { color: #b91c1c; }
++[data-theme="dark"] .lm-klausurplan-document .lm-klausurplan-delete { color: #fca5a5; }
++.lm-klausurplan-document .lm-klausurplan-rename { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
++.lm-klausurplan-rename label { flex: 1 1 160px; min-width: 0; }
++.lm-klausurplan-rename input { width: 100%; min-width: 0; box-sizing: border-box; background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 6px; font: inherit; }
++.lm-klausurplan-document button:focus-visible, .lm-klausurplan-rename input:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+--- a/client/src/lib/api.js
++++ b/client/src/lib/api.js
+@@ -201,2 +201,5 @@
++export const setFileTitle = (id, title) =>
++  api.put(`/files/${id}`, { title }).then((r) => r.data);
++
+ export const renameFile = (id, original_name) =>
+   api.put(`/files/${id}`, { original_name }).then((r) => r.data);

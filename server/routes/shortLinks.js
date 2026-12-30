@@ -2,15 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import pool from '../db.js';
 import auth, { teacherOnly } from '../middleware/auth.js';
-import { normalizeShortLinkUrl } from '../lib/shortLinks.js';
+import { isValidShortLinkCode, normalizeShortLinkUrl } from '../lib/shortLinks.js';
 
 const router = Router();
-const CODE_LENGTH = 16;
+// New links use 9 random bytes encoded as base64url (exactly 12 characters).
+// Keep accepting the original 16-character format so links already shared in
+// lessons, QR codes, or printed materials never stop resolving.
 const MAX_URL_LENGTH = 4096;
 
-router.get('/s/:code', async (req, res) => {
+export async function resolveShortLink(req, res) {
   const { code } = req.params;
-  if (!new RegExp(`^[A-Za-z0-9_-]{${CODE_LENGTH}}$`).test(code)) {
+  if (!isValidShortLinkCode(code)) {
     return res.status(404).json({ error: 'Short link not found' });
   }
 
@@ -22,7 +24,11 @@ router.get('/s/:code', async (req, res) => {
     console.error('[short-links] resolve failed', error);
     res.status(500).json({ error: 'Unable to resolve short link' });
   }
-});
+}
+
+// /api/s is kept for already-shared links. The router also accepts /api/short
+// as a stable API alias; the canonical public URL is served at /s/:code.
+router.get(['/s/:code', '/short/:code'], resolveShortLink);
 
 router.post('/short-links', auth, teacherOnly, async (req, res) => {
   const destinationUrl = normalizeShortLinkUrl(req.body?.url);
@@ -32,7 +38,7 @@ router.post('/short-links', auth, teacherOnly, async (req, res) => {
 
   try {
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const code = randomBytes(12).toString('base64url');
+      const code = randomBytes(9).toString('base64url');
       const [result] = await pool.execute(
         'INSERT OR IGNORE INTO short_links (code, destination_url) VALUES (?, ?)',
         [code, destinationUrl]

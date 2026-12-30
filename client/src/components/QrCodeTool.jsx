@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { normalizeQrCodeUrl } from '../lib/qrCodeUrl';
 
 export default function QrCodeTool({ open, onClose }) {

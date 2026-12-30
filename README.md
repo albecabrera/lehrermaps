@@ -38,6 +38,16 @@ Die Links öffnen den click-&-teach-Player in einem neuen Browser-Tab und bleibe
 
 ---
 
+## Apps und Links in LehrerMaps öffnen
+
+Web-Apps und HTTPS-Ressourcen öffnen standardmäßig in der gemeinsamen Webansicht – auch eigene Apps und Links in gespeicherten Notizen. Aus der App-Leiste oder Kopfzeile gestartete Apps öffnen neben der Leiste, sodass direkt zwischen Apps gewechselt werden kann; auf dem Smartphone und aus Dialogen öffnet die Webansicht bildschirmfüllend. „Webansicht schließen“ führt zum Arbeitsbereich zurück.
+
+- **Extern (in der Leiste mit ↗ markiert):** Anbieter, die das Einbetten per HTTP-Header verbieten (click & teach, ANTON, Klett, Quizlet, Eduki, Kahoot!, Classroomscreen, Tafino, UCS, Plesk ESG, NetCologne Ticket, Notion, ChatGPT, OneDrive; Liste in `client/src/lib/websiteNavigation.js`), bekannte Anmeldedienste von Google, Microsoft und Apple sowie unsichere HTTP-Ziele öffnen extern.
+- **Fallback:** „Extern öffnen“ bleibt immer verfügbar, wenn eine Seite leer bleibt oder die Anmeldung nicht funktioniert. Unbekannte Einbettungssperren werden nicht automatisch erkannt.
+- **Unverändert:** OneNote/iDoceo und Mail-/Telefon-Handler, Downloads, Drucken, separate Projektion und lokale Dateivorschauen behalten ihren bisherigen Zweck. Explizite externe Links und Browser-Tastenkombinationen bleiben verfügbar.
+
+---
+
 ## Funcionalidades principales
 
 - **Organización por materias y grupos**: carpetas jerárquicas, colores, favoritos y orden manual.
@@ -168,6 +178,12 @@ URLs locales habituales:
 | API backend | `http://localhost:3001/api/health` |
 
 ---
+
+## Documentos de Klausurplan
+
+Unter **Klausurplan → Prüfungen und Schultermine → Klausurdokumente** können angemeldete Lehrkräfte über **Klausurpläne hinzufügen** beliebige Dateien auswählen, insbesondere PDF, DOCX, PNG und JPEG (`.jpeg` oder `.jpg`), auch mit Unicode-Dateinamen. Mehrfachauswahl ist möglich, maximal 300 MB pro Datei. Die Dateien bleiben im bestehenden internen Speicher. Jede Dokumentkarte zeigt zunächst nur den Titel und den Button **edit**. **edit** blendet Dateiname und Aktionen ein; ein erneuter Klick klappt sie wieder ein. Im aufgeklappten Bereich stehen **Öffnen**, **Titel bearbeiten**, die Dateinamenbearbeitung und **Löschen** bereit. Karten ohne gespeichertes Dokument werden nicht angezeigt; nach erfolgreichem Löschen verschwindet die ganze Karte, auch nach dem Neuladen. Jedes Dokument hat über **Titel bearbeiten** ein eigenes Eingabefeld **Dokumenttitel** mit **Speichern** und **Abbrechen**. Der Titel wird unabhängig von Dateiname, Endung und Dateiinhalt gespeichert und hat Vorrang vor Kurzbezeichnungen wie „1. Quartal“. Er muss 1–240 Zeichen enthalten und darf weder leer sein noch Steuerzeichen enthalten; äußere Leerzeichen werden entfernt. Ohne eigenen Titel erscheinen weiterhin die bekannten Quartalsbezeichnungen bzw. der Dateiname ohne Endung (z. B. bei Pausenaufsichten). Der Stift bearbeitet separat den **Dateinamen** und erhält dabei die Endung sowie einen bereits gespeicherten Dokumenttitel. Eigene Titel bleiben auch bei neuen Dateiversionen erhalten. **Öffnen** zeigt für neue Uploads eine lokale, bytegeprüfte Vorschau von PDF (bis 100 Seiten), PNG/JPEG oder DOCX (vereinfachter Text und Tabellen, ohne Bilder, aktive Inhalte oder externe Verknüpfungen), bis 20 MB. Ungültige, nicht unterstützte oder größere Dateien zeigen einen Hinweis statt einer leeren Vorschau. **Herunterladen** bleibt in jeder Vorschau und im Fallback verfügbar. Der Server liefert neue Uploads weiterhin ausschließlich als geschützten Download aus, ohne Inline-Freigabe, MIME-Aufwertung oder Konvertierung; dies gilt auch nach Umbenennen, Verschieben und für neue Versionen. Bestehende Dokumentvorschauen bleiben erhalten. Die strengen Upload-Regeln regulärer Ordner bleiben unverändert. **Löschen** erfordert eine Bestätigung. Lade-, Upload- und Löschfehler erscheinen im selben Bereich; bei Mehrfachuploads bleiben erfolgreich gespeicherte Dateien erhalten.
+
+Prueba de interfaz aislada (API simulada, sin modificar datos reales): `node scripts/lehrermaps-klausurplan-ui.mjs`.
 
 ## Scripts npm
 

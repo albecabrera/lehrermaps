@@ -1,0 +1,137 @@
+#lm-workspace-shell, #lm-workspace-capture { width: 100%; height: 100%; min-height: 100dvh; background: var(--c-bg); }
+#lm-workspace-capture { isolation: isolate; }
+#lm-workspace-shell:fullscreen { width: 100vw; height: 100vh; overflow: hidden; }
+.lm-workspace-fullscreen-owner { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important; max-width: none !important; max-height: none !important; z-index: 999999 !important; background: var(--c-bg); }
+#lm-presentify-overlay { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; isolation: isolate; font-family: 'DM Sans', sans-serif; color: var(--c-text); }
+#lm-presentify-overlay button, #lm-presentify-overlay input, #lm-presentify-overlay select { font: inherit; }
+#lm-presentify-overlay button { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--c-text-2); cursor: pointer; transition: background .15s, color .15s; }
+#lm-presentify-overlay button:hover { background: var(--c-hover); color: var(--c-text); }
+#lm-presentify-overlay button[aria-pressed=true] { background: color-mix(in srgb, var(--c-turquoise, #41b7ff) 18%, transparent); color: var(--c-text); border-color: color-mix(in srgb, var(--c-turquoise, #41b7ff) 55%, transparent); }
+#lm-presentify-overlay button:disabled { opacity: .4; cursor: default; }
+#lm-presentify-overlay :focus-visible { outline: 2px solid #41b7ff; outline-offset: 3px; }
+#lm-presentify-overlay svg { width: 21px; height: 21px; }
+.lm-presentify-ink, .lm-presentify-spotlight { position: absolute; inset: 0; }
+.lm-presentify-ink canvas { display: block; width: 100%; height: 100%; }
+.lm-presentify-ink.is-whiteboard { background: #fff; }
+.lm-presentify-spotlight { pointer-events: none; z-index: 2; }
+.lm-presentify-halo { position: absolute; border: 3px solid; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 4; }
+.lm-presentify-halo.is-squircle { border-radius: 28%; }
+.lm-presentify-halo.is-rhombus { border-radius: 10%; transform: translate(-50%, -50%) rotate(45deg); }
+.lm-presentify-click { position: absolute; width: 28px; height: 28px; border: 3px solid; border-radius: 50%; z-index: 4; animation: lm-presentify-click .6s ease-out forwards; }
+.lm-presentify-click.is-right { border-style: dashed; }
+@keyframes lm-presentify-click { from { transform: translate(-50%, -50%) scale(.5); opacity: 1; } to { transform: translate(-50%, -50%) scale(3); opacity: 0; } }
+.lm-presentify-lens { position: absolute; border: 3px solid rgba(255,255,255,.8); border-radius: 50%; box-shadow: 0 12px 60px #0006; z-index: 3; pointer-events: none; }
+.lm-presentify-lens.is-full { inset: 0; width: 100%; height: 100%; border-radius: 0; border: 0; }
+.lm-presentify-capture-label { position: absolute; top: 12px; right: 12px; z-index: 5; background: #111c; border-radius: 99px; padding: 5px 12px; color: #fff; font-size: 11px; letter-spacing: .08em; }
+.lm-presentify-toolbar, .lm-presentify-panel, .lm-presentify-text, .lm-presentify-notice { pointer-events: auto; position: absolute; z-index: 10; background: color-mix(in srgb, var(--c-surface) 93%, transparent); backdrop-filter: blur(24px) saturate(1.3); -webkit-backdrop-filter: blur(24px) saturate(1.3); border: 1px solid var(--c-border); box-shadow: 0 16px 64px #0003, inset 0 1px 0 #ffffff20; border-radius: 18px; }
+.lm-presentify-toolbar { width: 286px; max-width: calc(100vw - 16px); padding: 8px; max-height: calc(100dvh - 16px); overflow: auto; }
+.lm-presentify-toolbar header, .lm-presentify-panel header { display: flex; align-items: center; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--c-border); }
+#lm-presentify-overlay .lm-presentify-drag { flex: 1; justify-content: flex-start; gap: 8px; cursor: grab; touch-action: none; }
+.lm-presentify-drag strong { font-size: 13px; letter-spacing: -.3px; }
+.lm-presentify-row { display: flex; gap: 4px; align-items: center; padding: 6px 0; }
+.lm-presentify-row > button { flex: 1; }
+.lm-presentify-row label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.lm-presentify-row input[type=range] { width: 160px; accent-color: #41b7ff; }
+#lm-presentify-overlay .lm-presentify-colors button { border-radius: 50%; width: 30px; min-width: 30px; height: 30px; min-height: 30px; margin: 3px; background: var(--ink-color, linear-gradient(135deg,#ff426a,#41b7ff)); border: 3px solid var(--c-surface); box-shadow: 0 0 0 1px var(--c-border); }
+#lm-presentify-overlay .lm-presentify-colors button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--c-text); }
+.lm-presentify-toolbar footer { display: flex; align-items: center; border-top: 1px solid var(--c-border); padding-top: 5px; }
+.lm-presentify-toolbar footer span { font-size: 10px; margin-left: auto; padding-right: 7px; color: var(--c-text-3); }
+#lm-presentify-overlay .lm-presentify-launch { position: absolute; right: 18px; bottom: max(88px, env(safe-area-inset-bottom)); width: 44px; height: 44px; border: 1px solid var(--c-border); border-radius: 14px; background: var(--c-surface); box-shadow: 0 5px 24px #0003; pointer-events: auto; z-index: 10; }
+.lm-presentify-text { display: flex; align-items: flex-start; box-sizing: border-box; padding: 8px 8px 36px; }
+#lm-presentify-overlay .lm-presentify-text input { flex: 1; min-width: 0; width: 0; padding: 0; border: 0; background: transparent; font-family: sans-serif; font-weight: 600; line-height: 1.2; outline: none; }
+.lm-presentify-text button { flex-shrink: 0; }
+.lm-presentify-text-size { position: absolute; bottom: 10px; left: 10px; font-size: 11px; color: var(--c-text-2); pointer-events: none; }
+#lm-presentify-overlay .lm-presentify-text .lm-presentify-text-resize { position: absolute; right: 0; bottom: 0; width: 36px; height: 36px; display: grid; place-items: center; padding: 7px; background: transparent; border: 0; border-radius: 8px; color: var(--c-text); cursor: nwse-resize; touch-action: none; }
+.lm-presentify-text-resize svg { width: 22px; height: 22px; }
+.lm-presentify-text-resize:focus-visible { outline: 2px solid #41b7ff; outline-offset: -3px; }
+.lm-presentify-panel { right: 16px; top: 70px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 90px); overflow: auto; padding: 16px; }
+.lm-presentify-panel h2 { margin: 0; flex: 1; font-size: 17px; }
+.lm-presentify-panel p, .lm-presentify-panel small { font-size: 12px; line-height: 1.6; color: var(--c-text-2); }
+.lm-presentify-shortcuts > div { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--c-border); font-size: 12px; padding: 3px 0; }
+.lm-presentify-shortcuts button { font-family: 'DM Mono', monospace !important; }
+.lm-presentify-options { display: grid; gap: 10px; padding: 12px 0; font-size: 12px; }
+.lm-presentify-options > label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lm-presentify-options input[type=number] { width: 60px; }
+.lm-presentify-options input[type=color] { width: 30px; height: 30px; border: 0; padding: 0; background: transparent; }
+.lm-presentify-options select, .lm-presentify-options input[type=number] { border: 1px solid var(--c-border); background: var(--c-bg); color: var(--c-text); border-radius: 6px; padding: 4px; }
+.lm-presentify-notice { pointer-events: none; left: 50%; top: max(12px, env(safe-area-inset-top)); bottom: auto; transform: translateX(-50%); padding: 8px 12px; max-width: min(600px, calc(100vw - 24px)); display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.lm-presentify-notice button { pointer-events: auto; }
+@media (max-width: 600px) { .lm-presentify-toolbar button { min-height: 40px !important; } .lm-presentify-panel { top: 12px; right: 8px; width: calc(100vw - 16px); max-height: calc(100dvh - 24px); } }
+@media (prefers-reduced-motion: reduce) { .lm-presentify-click { animation: none; opacity: .6; } #lm-presentify-overlay button { transition: none; } }
+
+/* Presentation studio: token-based glass surfaces with a restrained accent. */
+#lm-presentify-overlay { --presentify-accent: var(--c-turquoise, #41b7ff); }
+.lm-presentify-toolbar { width: 302px; padding: 12px; border-radius: 22px; background: color-mix(in srgb, var(--c-surface) 97%, transparent); box-shadow: 0 24px 80px #0004, 0 4px 16px #0002, inset 0 1px 0 #ffffff30; }
+.lm-presentify-toolbar header { padding-bottom: 10px; }
+.lm-presentify-brand { display: grid; gap: 4px; text-align: left; }
+.lm-presentify-brand strong { font-size: 15px; color: var(--c-text); }
+.lm-presentify-brand small { color: var(--c-text-2); font-size: 8px; letter-spacing: .1em; font-weight: 600; }
+.lm-presentify-section-label { margin: 12px 4px 2px; font-size: 9px; font-weight: 700; letter-spacing: .12em; color: var(--c-text-2); }
+.lm-presentify-tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+#lm-presentify-overlay .lm-presentify-tools button { height: 41px; background: var(--c-hover); border-radius: 11px; }
+#lm-presentify-overlay button[aria-pressed=true] { background: color-mix(in srgb, var(--presentify-accent) 19%, var(--c-surface)); border-color: color-mix(in srgb, var(--presentify-accent) 55%, transparent); box-shadow: inset 0 1px 0 #ffffff18; }
+.lm-presentify-style label { flex: 1; }
+.lm-presentify-style input[type=range] { width: 115px; }
+.lm-presentify-mode-hint { margin: 7px 0 10px; padding: 9px 10px; border-radius: 10px; background: var(--c-hover); color: var(--c-text-2); font-size: 10px; line-height: 1.5; }
+#lm-presentify-overlay .lm-presentify-launch { right: max(22px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); width: 48px; height: 48px; border-radius: 17px; background: linear-gradient(145deg, color-mix(in srgb, var(--presentify-accent) 24%, var(--c-surface)), var(--c-surface)); color: var(--c-text); border-color: color-mix(in srgb, var(--presentify-accent) 40%, var(--c-border)); box-shadow: 0 8px 28px #0003, inset 0 1px 0 #ffffff30; }
+#lm-presentify-overlay .lm-presentify-launch:hover { background: var(--c-hover); box-shadow: 0 10px 36px #0004, 0 0 0 4px color-mix(in srgb, var(--presentify-accent) 12%, transparent); }
+.lm-presentify-header-launch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); color: var(--c-text-2); padding: 7px 9px; font: inherit; font-size: 11px; cursor: pointer; }
+.lm-presentify-header-launch:hover { color: var(--c-text); background: var(--c-hover); }
+.lm-presentify-header-launch:focus-visible { outline: 2px solid var(--c-turquoise, #41b7ff); outline-offset: 3px; }
+@media (max-width: 1200px) { .lm-presentify-header-launch > span:last-child { display: none; } }
+@media (max-width: 600px) { #lm-presentify-overlay .lm-presentify-launch { right: 14px; bottom: calc(88px + env(safe-area-inset-bottom)); width: 44px; height: 44px; } .lm-presentify-toolbar { padding: 10px; } }
+
+/* Screenshot-aligned three-row studio; additional styles remain in settings. */
+.lm-presentify-toolbar { width: min(720px, calc(100vw - 16px)); padding: 16px; border-radius: 24px; }
+.lm-presentify-brand strong { font-size: 23px; }
+.lm-presentify-brand small { font-size: 14px; letter-spacing: 0; font-weight: 400; }
+.lm-presentify-toolbar header { border-bottom: 0; }
+.lm-presentify-tools { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.lm-presentify-toolbar .lm-presentify-tools, .lm-presentify-toolbar .lm-presentify-palette, .lm-presentify-toolbar .lm-presentify-actions { padding: 12px 0; border-bottom: 1px solid var(--c-border); gap: 6px; }
+#lm-presentify-overlay .lm-presentify-toolbar .lm-presentify-tools button, #lm-presentify-overlay .lm-presentify-actions button, #lm-presentify-overlay .lm-presentify-palette > button { flex-direction: column; gap: 4px; height: 61px; background: transparent; }
+#lm-presentify-overlay .lm-presentify-toolbar button[aria-pressed=true] { background: color-mix(in srgb, var(--presentify-accent) 15%, var(--c-surface)); }
+#lm-presentify-overlay .lm-presentify-toolbar svg { width: 28px; height: 28px; }
+.lm-presentify-toolbar kbd { font: inherit; font-size: 10px; line-height: 1.2; white-space: nowrap; }
+.lm-presentify-palette { flex-wrap: wrap; }
+.lm-presentify-colors { display: flex; flex: 1; gap: 4px; }
+#lm-presentify-overlay .lm-presentify-colors button { display: flex; flex-direction: column; flex: 1; gap: 5px; width: auto; height: 65px; min-width: 36px; margin: 0; border-radius: 12px; background: transparent; box-shadow: none; border: 1px solid transparent; }
+#lm-presentify-overlay .lm-presentify-colors button[aria-pressed=true] { border-color: var(--presentify-accent); box-shadow: none; }
+.lm-presentify-swatch { width: 29px; height: 29px; border: 1px solid #0002; border-radius: 50%; }
+.lm-presentify-palette > button { flex: 0 0 48px; }
+.lm-presentify-palette label { flex: 1; min-width: 180px; }
+.lm-presentify-palette input[type=range] { width: 100%; min-width: 70px; }
+.lm-presentify-actions { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.lm-presentify-actions kbd { font-size: 8px; }
+.lm-presentify-toolbar footer { border: 0; justify-content: space-between; padding-top: 12px; }
+#lm-presentify-overlay .lm-presentify-toolbar footer button { font-size: 13px; font-weight: 600; padding: 6px 8px; }
+.lm-presentify-mode-hint { background: transparent; margin: 0; padding: 4px 8px 0; }
+@media (max-width: 600px) {
+  .lm-presentify-toolbar { padding: 10px; border-radius: 18px; }
+  .lm-presentify-brand strong { font-size: 19px; }
+  .lm-presentify-brand small { font-size: 12px; }
+  .lm-presentify-tools { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .lm-presentify-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .lm-presentify-palette label { min-width: 100%; }
+  .lm-presentify-toolbar .lm-presentify-tools, .lm-presentify-toolbar .lm-presentify-palette, .lm-presentify-toolbar .lm-presentify-actions { padding: 7px 0; gap: 3px; }
+  #lm-presentify-overlay .lm-presentify-toolbar .lm-presentify-tools button, #lm-presentify-overlay .lm-presentify-actions button, #lm-presentify-overlay .lm-presentify-palette > button { height: 48px; }
+  #lm-presentify-overlay .lm-presentify-toolbar footer button { font-size: 11px; padding: 5px; }
+}
+
+#lm-presentify-overlay .lm-presentify-selection-resize { position: absolute; z-index: 11; pointer-events: auto; width: 36px; height: 36px; background: var(--c-surface); border: 2px solid #41b7ff; border-radius: 9px; color: var(--c-text); cursor: nwse-resize; touch-action: none; box-shadow: 0 2px 8px #0003; }
+
+/* Classroom reveal layer stays visible but never intercepts the app in interact mode. */
+.lm-reveal-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.lm-reveal-layer.is-editing { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.lm-reveal-mask { position: absolute; box-sizing: border-box; background: #152336; border: 2px solid #ffda65; border-radius: 5px; box-shadow: 0 5px 18px #0007; }
+.lm-reveal-layer.is-editing .lm-reveal-mask { cursor: grab; }
+.lm-reveal-layer.is-editing .lm-reveal-mask:active { cursor: grabbing; }
+.lm-document-camera { position: absolute; inset: 0; background: #0a0d12; pointer-events: none; }
+.lm-document-camera video { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: contain; }
+.lm-presentify-ink { z-index: 1; }
+.lm-document-camera-controls { position: absolute; right: 16px; bottom: 16px; z-index: 8; pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 10px; border-radius: 12px; background: #17212bea; color: #fff; font-size: 13px; }
+.lm-document-camera-controls button, .lm-document-camera-controls select { padding: 6px 10px; background: #293b4e !important; color: #fff !important; border: 1px solid #60758a !important; border-radius: 7px; }
+.lm-document-camera-controls label { display: flex; align-items: center; gap: 5px; }
+.lm-document-camera-controls [role=alert] { width: 100%; color: #ffd16a; }
+.lm-reveal-controls { flex-wrap: wrap; font-size: 12px; border-bottom: 1px solid var(--c-border); }
+.lm-reveal-controls span { flex-basis: 100%; color: var(--c-text-2); }
+#lm-presentify-overlay .lm-reveal-controls button { flex: 1; border: 1px solid var(--c-border); }

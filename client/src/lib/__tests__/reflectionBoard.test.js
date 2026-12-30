@@ -2,11 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildReflectionSummary,
+  canAutosaveReflectionMetadata,
   chooseNextReflectionQuestion,
   groupReflectionItems,
   normalizeReflectionMetadata,
   REFLECTION_QUESTIONS,
 } from '../reflectionBoard.js';
+
+test('reflection metadata autosave requires an explicit dirty online edit', () => {
+  assert.equal(canAutosaveReflectionMetadata({ ready: true, hasBoard: true, readOnly: false, dirty: true }), true);
+  assert.equal(canAutosaveReflectionMetadata({ ready: true, hasBoard: true, readOnly: false, dirty: false }), false);
+  assert.equal(canAutosaveReflectionMetadata({ ready: false, hasBoard: true, readOnly: false, dirty: true }), false);
+  assert.equal(canAutosaveReflectionMetadata({ ready: true, hasBoard: false, readOnly: false, dirty: true }), false);
+  assert.equal(canAutosaveReflectionMetadata({ ready: true, hasBoard: true, readOnly: true, dirty: true }), false);
+});
 
 test('contains the twelve reflection questions from the codex', () => {
   assert.equal(REFLECTION_QUESTIONS.length, 12);

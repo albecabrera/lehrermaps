@@ -1,5 +1,6 @@
+import { ink } from '../lib/ink';
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import FolderIcon from './FolderIcon';
 import FileBadge from './FileBadge';
 import { detectKind, compareFolderNames } from '../constants/structure';
@@ -36,6 +37,8 @@ export default function Sidebar({
   onMoveFileToFolder,
   onPrintReady,
   onMoveFolder,
+  appNavigation = null, showCustomApps = true,
+  customApps = [], onAddCustomApp, onOpenCustomApp, onRemoveCustomApp, customAppsSyncStatus,
 
 }) {
   const { t } = useLang();
@@ -114,7 +117,7 @@ export default function Sidebar({
         borderBottom: '1px solid var(--c-border)',
         flexShrink: 0,
       }}>
-        {!collapsed && (
+        {!collapsed && subject.id !== 'workspace' && (
           <div style={{
             fontSize: 10, fontWeight: 700, letterSpacing: 0.7,
             textTransform: 'uppercase', color: 'var(--c-text-3)',
@@ -129,7 +132,9 @@ export default function Sidebar({
             return (
               <button
                 key={s.id}
+                className="lm-sidebar-interactive-control"
                 onClick={() => onSubjectSelect?.(s.id)}
+                aria-current={on ? 'page' : undefined}
                 title={t('subject.' + s.id)}
                 style={{
                   height: collapsed ? 30 : 34,
@@ -171,13 +176,14 @@ export default function Sidebar({
 
       {showPrintReady && <button
         type="button"
+        className="lm-sidebar-interactive-control"
         onClick={onPrintReady}
         title="Druckfertig"
         aria-label="Druckfertig"
         style={{
           margin: collapsed ? '8px 4px' : '10px 10px 2px', height: 34,
-          border: '1px solid #0F766E55', borderRadius: 8,
-          background: '#0F766E12', color: '#0F766E', cursor: 'pointer',
+          border: '1px solid #0F766E88', borderRadius: 8,
+          background: '#0F766E1F', color: ink('#0F766E'), cursor: 'pointer',
           fontFamily: 'inherit', fontSize: 12, fontWeight: 700,
           display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'flex-start',
           gap: 8, padding: collapsed ? 0 : '0 10px', flexShrink: 0,
@@ -187,6 +193,23 @@ export default function Sidebar({
         {!collapsed && <span>Druckfertig</span>}
       </button>}
 
+      {appNavigation}
+      {showCustomApps && <div style={{ padding: collapsed ? '8px 4px' : '10px', borderBottom: '1px solid var(--c-border)', flexShrink: 0 }}>
+        {!collapsed && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--c-text-3)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: .7, marginBottom: 5 }}>
+          <span>Meine Apps</span>
+          <button type="button" onClick={onAddCustomApp} aria-label="App hinzufügen" title="App hinzufügen" style={{ border:  0, borderRadius: 6, background: 'var(--c-hover)', color: 'var(--c-text)', cursor: 'pointer', fontSize: 18, width: 26, height: 26 }}>+</button>
+        </div>}
+        {collapsed && <button type="button" onClick={onAddCustomApp} aria-label="App hinzufügen" title="App hinzufügen" style={{ width: 34, height: 30, border: 0, borderRadius: 6, background: 'transparent', color: 'var(--c-text-2)', cursor: 'pointer', fontSize: 18 }}>+</button>}
+        {!collapsed && customAppsSyncStatus && customAppsSyncStatus !== 'saved' && <div role="status" style={{ fontSize: 11, color: 'var(--c-text-3)', padding: '4px 0' }}>
+          {customAppsSyncStatus === 'pending' ? 'Synchronisierung ausstehend – erneuter Versuch automatisch.' : customAppsSyncStatus === 'loading' ? 'Apps werden synchronisiert …' : 'Synchronisierung nicht erreichbar – erneuter Versuch automatisch.'}
+        </div>}
+        {customApps.map((app) => <div key={app.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button type="button" onClick={() => onOpenCustomApp?.(app)} title={app.url} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', border: 0, borderRadius: 6, padding: '7px 8px', textAlign: collapsed ? 'center' : 'left', background: 'transparent', color: 'var(--c-text-2)', cursor: 'pointer', font: 'inherit', fontSize: 12 }}>{collapsed ? '↗' : app.name}</button>
+          {!collapsed && <button type="button" onClick={() => onRemoveCustomApp?.(app.id)} aria-label={`Remove ${app.name}`} title="Entfernen" style={{ border: 0, background: 'transparent', color: 'var(--c-text-3)', cursor: 'pointer' }}>×</button>}
+        </div>)}
+      </div>}
+
+
       {/* Header */}
       <div style={{
         height: 44, display: 'flex', alignItems: 'center',
@@ -194,7 +217,7 @@ export default function Sidebar({
         justifyContent: collapsed ? 'center' : 'space-between',
         borderBottom: '1px solid var(--c-border)', flexShrink: 0,
       }}>
-        {!collapsed && (
+        {!collapsed && subject.id !== 'workspace' && (
           <span style={{
             fontSize: 10, fontWeight: 600, letterSpacing: 0.7,
             textTransform: 'uppercase', color: 'var(--c-text-3)',
@@ -203,6 +226,7 @@ export default function Sidebar({
           </span>
         )}
         <button
+          className="lm-sidebar-interactive-control"
           onClick={() => setCollapsed((c) => !c)}
           title={collapsed ? t('sidebar.expand') : t('sidebar.collapse')}
           aria-label={collapsed ? t('sidebar.expand') : t('sidebar.collapse')}
@@ -279,6 +303,7 @@ export default function Sidebar({
       {!collapsed && onNewFolder && (
         <div style={{ padding: 10, borderTop: '1px solid var(--c-border)', flexShrink: 0 }}>
           <button
+            className="lm-sidebar-interactive-control"
             onClick={onNewFolder}
             style={{
               width: '100%', height: 32, border: '1px dashed var(--c-border)',
@@ -447,7 +472,7 @@ function TreeNode({
 
         <button
           onClick={handleClick}
-          className={`lm-spring lm-sidebar-tree-button${isDragging ? ' is-dragging' : ''}${isFileDrop || isFolderDrop ? ' is-drop-target' : ''}`}
+          className={`lm-spring lm-sidebar-tree-button lm-sidebar-interactive-control${isDragging ? ' is-dragging' : ''}${isFileDrop || isFolderDrop ? ' is-drop-target' : ''}`}
           draggable={!collapsed}
           onDragStart={(e) => {
             e.stopPropagation();
@@ -501,6 +526,7 @@ function TreeNode({
           onDragLeave={onDragLeave}
           aria-expanded={hasChildren ? expanded : undefined}
           aria-controls={hasChildren && expanded ? `lm-folder-flyout-${node.id}` : undefined}
+          aria-current={isActive ? 'page' : undefined}
           aria-grabbed={isDragging}
         >
           {/* Expand toggle (only when not collapsed) */}
@@ -699,12 +725,13 @@ function GroupHeader({ group, accent, onAdd, t }) {
         {group.name}
       </span>
       <button
+        className="lm-sidebar-interactive-control lm-sidebar-group-add"
         onClick={onAdd}
         title={t('sidebar.create_in', { group: group.name })}
         style={{
           width: 18, height: 18, border: 'none', borderRadius: 4, padding: 0,
           background: hovered ? `${accent}18` : 'transparent',
-          color: hovered ? accent : 'transparent',
+          color: hovered ? ink(accent) : 'transparent',
           cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
           transition: 'background .1s, color .1s', flexShrink: 0,
         }}
@@ -868,7 +895,7 @@ function CMenuItem({ icon, label, danger, onClick, accent }) {
       onMouseEnter={(e) => (e.currentTarget.style.background = danger ? 'var(--c-danger-bg)' : accent ? `${accent}12` : 'var(--c-hover)')}
       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
     >
-      <span style={{ width: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.7, color: accent || 'inherit' }}>{icon}</span>
+      <span style={{ width: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.7, color: accent ? ink(accent) : 'inherit' }}>{icon}</span>
       <span>{label}</span>
     </button>
   );

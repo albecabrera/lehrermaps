@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { ContactsVault } from '../contacts.js';
+const authDirectory = mkdtempSync(path.join(tmpdir(), 'contacts-auth-'));
+process.env.SQLITE_PATH = path.join(authDirectory, 'auth.sqlite');
+const { initSchema, default: authPool } = await import('../../db.js');
+await initSchema();
+const { createContactsRouter } = await import('../../routes/contacts.js');
+process.on('exit', () => { authPool.end(); rmSync(authDirectory, { recursive: true, force: true }); });
+
+test('contact API gates every payload and original by teacher session capability without caching', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'contacts-api-'));
+  const vault = new ContactsVault({ directory: dir, key: randomBytes(32) });
+  writeFileSync(path.join(dir, 'IMG_3570.jpeg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const app = express(); app.use(express.json({ limit: '1mb' })); app.use('/api/contacts', createContactsRouter({ vaultFactory: () => vault, sourceDirectory: dir }));
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/contacts`;
+  const secret = process.env.JWT_SECRET || 'dev_secret';
+  const token = jwt.sign({ role: 'lehrer', jti: 'synthetic-a' }, secret);
+  const other = jwt.sign({ role: 'lehrer', jti: 'synthetic-b' }, secret);
+  const call = (url, { method = 'GET', data, capability, auth = token } = {}) => fetch(`${base}${url}`, { method, headers: { ...(auth ? { Authorization: `Bearer ${auth}` } : {}), ...(capability ? { 'X-Contacts-Unlock': capability } : {}), 'Content-Type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
+  try {
+    let response = await call('/status', { auth: null });
+    assert.equal(response.status, 401); assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.equal((await call(`/?token=${token}`, { auth: null })).status, 401);
+    assert.equal((await call('/', { auth: jwt.sign({ role: 'schueler' }, secret) })).status, 401);
+    for (const url of ['/', '/sources/1']) assert.equal((await call(url)).status, 423);
+    assert.equal((await call('/', { method: 'PUT', data: { records: [] } })).status, 423);
+    const access = await (await call('/setup', { method: 'POST', data: { code: '012345' } })).json();
+    assert.ok(access.capability);
+    assert.equal((await call('/', { capability: access.capability, auth: other })).status, 423);
+    const records = [{ id: 'example', student: 'Synthetic pupil', schoolClass: '6d', birthDate: '', guardians: '', address: '', phones: ['0228 12345'], source: 1, review: true }];
+    assert.equal((await call('/', { method: 'PUT', capability: access.capability, data: { records } })).status, 200);
+    response = await call('/', { capability: access.capability });
+    assert.equal(response.status, 200); assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.deepEqual((await response.json()).records, records);
+    const photo = 'data:image/jpeg;base64,/9j/AA==';
+    const edited = [{ ...records[0], photo, phones: ['+49 228 54321'] }, { ...records[0], id: 'added', student: 'Synthetic addition' }];
+    assert.equal((await call('/', { method: 'PUT', capability: access.capability, data: { records: edited } })).status, 200);
+    assert.deepEqual((await (await call('/', { capability: access.capability })).json()).records, edited);
+    assert.equal((await call('/', { method: 'PUT', capability: access.capability, data: { records: [{ ...edited[0], photo: 'https://example.com/pupil.jpg' }] } })).status, 400);
+    assert.equal((await call('/', { method: 'PUT', capability: access.capability, data: { records: [] } })).status, 200);
+    assert.deepEqual((await (await call('/', { capability: access.capability })).json()).records, []);
+    response = await call('/sources/1', { capability: access.capability });
+    assert.equal(response.status, 200); assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.equal((await call('/sources/3', { capability: access.capability })).status, 404);
+    await call('/lock', { method: 'POST', capability: access.capability });
+    assert.equal((await call('/', { capability: access.capability })).status, 423);
+    assert.equal((await call('/unlock', { method: 'POST', data: { code: '999999' } })).status, 403);
+  } finally { await new Promise((resolve) => server.close(resolve)); vault.close(); rmSync(dir, { recursive: true, force: true }); }
+});

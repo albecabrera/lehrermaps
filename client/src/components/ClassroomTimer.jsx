@@ -1,5 +1,8 @@
+import ToolIcon from './ToolIcons';
+import { presentationOwnsInput } from '../lib/workspaceSurface';
+import { isWorkspaceFullscreen, requestWorkspaceFullscreen } from '../lib/workspaceSurface';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { completionMessage, getFullscreenTimerHeading, isFinalMinute, isFullscreenCompletion, isNaturalCountdownCompletion } from '../lib/classroomTimer';
 
 const clampPart = (value, max = 59) => Math.min(max, Math.max(0, Number.parseInt(value, 10) || 0));
@@ -11,10 +14,6 @@ const formatDuration = (totalSeconds) => {
   const seconds = total % 60;
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':');
 };
-
-function Icon({ children }) {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
-}
 
 export default function ClassroomTimer({ open, onClose }) {
   const surfaceRef = useRef(null);
@@ -103,7 +102,7 @@ export default function ClassroomTimer({ open, onClose }) {
   useEffect(() => {
     if (!open) return undefined;
     const onFullscreenChange = () => {
-      const isFullscreen = document.fullscreenElement === surfaceRef.current;
+      const isFullscreen = isWorkspaceFullscreen(surfaceRef.current);
       setNativeFullscreen(isFullscreen);
       if (isFullscreen) setImmersiveFullscreen(false);
       if (isFullscreen) {
@@ -119,10 +118,11 @@ export default function ClassroomTimer({ open, onClose }) {
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event) => {
+      if (presentationOwnsInput(event)) return;
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (document.fullscreenElement === surfaceRef.current) {
+      if (isWorkspaceFullscreen(surfaceRef.current)) {
         if (document.exitFullscreen) document.exitFullscreen().catch(() => setFullscreenNotice('Vollbild konnte nicht beendet werden.'));
         return;
       }
@@ -195,7 +195,7 @@ export default function ClassroomTimer({ open, onClose }) {
       setImmersiveFullscreen(false);
       return;
     }
-    if (document.fullscreenElement === surfaceRef.current) {
+    if (isWorkspaceFullscreen(surfaceRef.current)) {
       if (!document.exitFullscreen) {
         setFullscreenNotice('Vollbild kann in diesem Browser nicht beendet werden.');
         return;
@@ -210,7 +210,7 @@ export default function ClassroomTimer({ open, onClose }) {
     }
     fullscreenTriggerRef.current = event?.currentTarget || document.activeElement;
     try {
-      await surfaceRef.current.requestFullscreen();
+      await requestWorkspaceFullscreen(surfaceRef.current);
     } catch {
       // Fall back to a viewport-filling app surface (notably iOS Safari).
       setImmersiveFullscreen(true);
@@ -218,7 +218,7 @@ export default function ClassroomTimer({ open, onClose }) {
   }, [immersiveFullscreen]);
 
   const closeTimer = useCallback(async () => {
-    if (document.fullscreenElement === surfaceRef.current && document.exitFullscreen) {
+    if (isWorkspaceFullscreen(surfaceRef.current) && document.exitFullscreen) {
       try { await document.exitFullscreen(); } catch { /* browser may already be closing the fullscreen element */ }
     }
     setImmersiveFullscreen(false);
@@ -236,21 +236,21 @@ export default function ClassroomTimer({ open, onClose }) {
   return createPortal(
     <div className="lm-classroom-timer-backdrop" role="presentation">
       <section ref={surfaceRef} className={`lm-classroom-timer${immersiveFullscreen ? ' is-app-fullscreen' : ''}`} role="dialog" aria-modal="true" aria-labelledby={fullscreenCompletion ? undefined : 'classroom-timer-title'} aria-label={fullscreenCompletion ? completionMessage : isFullscreen ? getFullscreenTimerHeading(mode) : undefined}>
-        {immersiveFullscreen && <button className="lm-classroom-timer-app-exit" type="button" onClick={() => setImmersiveFullscreen(false)} aria-label="Vollbild verlassen" title="Vollbild verlassen">×</button>}
+        {immersiveFullscreen && <button className="lm-classroom-timer-app-exit lm-icon-host lm-tool-button" type="button" onClick={() => setImmersiveFullscreen(false)} aria-label="Vollbild verlassen" title="Vollbild verlassen"><ToolIcon name="close" /></button>}
         {fullscreenCompletion ? <div className="lm-classroom-timer-completion is-fullscreen" role="status" aria-live="assertive" aria-atomic="true"><div className="lm-classroom-timer-confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, index) => <i key={index} style={{ '--confetti-index': index, '--confetti-drift': `${((index % 5) - 2) * 42}px`, left: `${(index * 37) % 100}%` }} />)}</div><strong>{completionMessage}</strong></div> : <>
         <header className="lm-classroom-timer-header">
           <div><p className="lm-classroom-timer-kicker">Classroom tools</p><h2 id="classroom-timer-title">Klassenzeit</h2></div>
           <div className="lm-classroom-timer-header-actions">
-            <button className="lm-classroom-timer-icon-button" type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? 'Vollbild verlassen' : 'Timer im Vollbild öffnen'} title={isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}><Icon><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" /></Icon></button>
-            <button className="lm-classroom-timer-icon-button" type="button" onClick={closeTimer} aria-label="Timer schließen" title="Schließen"><span aria-hidden="true">×</span></button>
+            <button className="lm-classroom-timer-icon-button lm-icon-host lm-tool-button" type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? 'Vollbild verlassen' : 'Timer im Vollbild öffnen'} title={isFullscreen ? 'Vollbild verlassen' : 'Vollbild'}><ToolIcon name={isFullscreen ? 'shrink' : 'expand'} /></button>
+            <button className="lm-classroom-timer-icon-button lm-icon-host lm-tool-button" type="button" onClick={closeTimer} aria-label="Timer schließen" title="Schließen"><ToolIcon name="close" /></button>
           </div>
         </header>
 
         <h2 ref={fullscreenFocusRef} tabIndex="-1" className="lm-classroom-timer-fullscreen-heading">{getFullscreenTimerHeading(mode)}</h2>
 
         <div className="lm-classroom-timer-mode" role="tablist" aria-label="Zeitmodus">
-          <button type="button" role="tab" aria-selected={mode === 'clock'} className={mode === 'clock' ? 'is-active' : ''} onClick={() => setMode('clock')}>Uhrzeit</button>
-          <button type="button" role="tab" aria-selected={mode === 'countdown'} className={mode === 'countdown' ? 'is-active' : ''} onClick={() => setMode('countdown')}>Countdown</button>
+          <button type="button" role="tab" aria-selected={mode === 'clock'} className={`lm-icon-host lm-tool-button${mode === 'clock' ? ' is-active' : ''}`} onClick={() => setMode('clock')}><ToolIcon name="clock" />Uhrzeit</button>
+          <button type="button" role="tab" aria-selected={mode === 'countdown'} className={`lm-icon-host lm-tool-button${mode === 'countdown' ? ' is-active' : ''}`} onClick={() => setMode('countdown')}><ToolIcon name="hourglass" />Countdown</button>
         </div>
 
         <main className="lm-classroom-timer-main">
@@ -260,12 +260,12 @@ export default function ClassroomTimer({ open, onClose }) {
           {mode === 'countdown' && <>
             <div className="lm-classroom-timer-editor" aria-label="Countdown-Dauer festlegen">
               {[['hours', 'Std.', 99], ['minutes', 'Min.', 59], ['seconds', 'Sek.', 59]].map(([key, label, max]) => <label key={key}><span>{label}</span><input type="number" min="0" max={max} inputMode="numeric" value={duration[key]} onChange={(event) => setDuration((current) => ({ ...current, [key]: event.target.value }))} onBlur={applyDuration} /></label>)}
-              <button type="button" className="lm-classroom-timer-apply" onClick={applyDuration}>Übernehmen</button>
+              <button type="button" className="lm-classroom-timer-apply lm-icon-host lm-tool-button" onClick={applyDuration}><ToolIcon name="check" />Übernehmen</button>
             </div>
             <div className="lm-classroom-timer-controls">
-              <button type="button" className="lm-classroom-timer-primary" onClick={startPause} disabled={!running && remaining === 0}>{running ? 'Pausieren' : 'Starten'}</button>
-              <button type="button" onClick={reset}>Zurücksetzen</button>
-              <button type="button" onClick={clear}>Leeren</button>
+              <button type="button" className="lm-classroom-timer-primary lm-icon-host lm-tool-button" onClick={startPause} disabled={!running && remaining === 0}><ToolIcon name={running ? 'pause' : 'play'} plain />{running ? 'Pausieren' : 'Starten'}</button>
+              <button className="lm-icon-host lm-tool-button" type="button" onClick={reset}><ToolIcon name="refresh" />Zurücksetzen</button>
+              <button className="lm-icon-host lm-tool-button" type="button" onClick={clear}><ToolIcon name="eraser" />Leeren</button>
             </div>
           </>}
           {fullscreenNotice && <p className="lm-classroom-timer-notice" role="status">{fullscreenNotice}</p>}

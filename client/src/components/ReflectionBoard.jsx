@@ -1,8 +1,13 @@
+import { isWorkspaceFullscreen, requestWorkspaceFullscreen } from '../lib/workspaceSurface';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import useIsOnline from '../hooks/useIsOnline';
 import ConfirmModal from './ConfirmModal';
+import ReflectionModel from './ReflectionModel';
+import { PRESENTATION_DURATION } from '../lib/reflectionMotion';
 import {
   REFLECTION_CATEGORIES,
   buildReflectionSummary,
+  canAutosaveReflectionMetadata,
   categoryById,
   chooseNextReflectionQuestion,
   normalizeReflectionItem,
@@ -19,9 +24,9 @@ import {
   updateReflectionBoard,
   updateReflectionItem,
 } from '../lib/api';
+import { isOfflineFallback } from '../lib/offlineSnapshot';
 
 const EMPTY_METADATA = { subject: '', className: '', topic: '', date: todayIsoDate() };
-const SUITCASE_PLAYBACK_DURATION = 2600;
 
 function normalizeBoard(data) {
   return {
@@ -36,22 +41,16 @@ function categoryIcon(category) {
   return category === 'koffer' ? '🧳' : category === 'muellkorb' ? '🗑️' : '💡';
 }
 
-function SuitcaseScene({ playback = false }) {
+function IntroDestination({ model, still }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className={`lm-reflection-suitcase-scene${playback ? ' lm-reflection-suitcase-scene--playback' : ' lm-reflection-suitcase-scene--intro'}`} aria-hidden="true">
-      <span className="lm-reflection-suitcase-handle" />
-      <span className="lm-reflection-suitcase-lid" />
-      <span className="lm-reflection-suitcase-base" />
-      <span className="lm-reflection-suitcase-strap lm-reflection-suitcase-strap--left" />
-      <span className="lm-reflection-suitcase-strap lm-reflection-suitcase-strap--right" />
-      <span className="lm-reflection-suitcase-tag">LM</span>
-      <span className="lm-reflection-suitcase-wheel lm-reflection-suitcase-wheel--left" />
-      <span className="lm-reflection-suitcase-wheel lm-reflection-suitcase-wheel--right" />
+    <div className="lm-reflection-destination" onPointerEnter={() => setOpen(true)} onPointerLeave={() => setOpen(false)}>
+      <ReflectionModel model={model} open={open} still={still} />
     </div>
   );
 }
 
-function ReflectionCard({ item, presentationMode, pendingLike, onLike, onEdit, onDelete, onMove, onDragStart }) {
+function ReflectionCard({ item, presentationMode, readOnly, pendingLike, onLike, onEdit, onDelete, onMove, onDragStart }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const otherCategories = REFLECTION_CATEGORIES.filter((category) => category.id !== item.category);
   const category = categoryById(item.category);
@@ -59,9 +58,9 @@ function ReflectionCard({ item, presentationMode, pendingLike, onLike, onEdit, o
   return (
     <article
       className="lm-reflection-card"
-      draggable={!presentationMode}
-      onDragStart={(event) => onDragStart(event, item.id)}
-      onDragEnd={() => onDragStart(null, null)}
+      draggable={!presentationMode && !readOnly}
+      onDragStart={(event) => { if (!readOnly) onDragStart(event, item.id); }}
+      onDragEnd={() => { if (!readOnly) onDragStart(null, null); }}
     >
       <div className="lm-reflection-card-topline">
         <span className="lm-reflection-card-category">{categoryIcon(item.category)} {category.label}</span>
@@ -72,17 +71,18 @@ function ReflectionCard({ item, presentationMode, pendingLike, onLike, onEdit, o
               className="lm-reflection-icon-button"
               aria-label={`Aktionen für: ${item.content}`}
               aria-expanded={menuOpen}
+              disabled={readOnly}
               onClick={() => setMenuOpen((open) => !open)}
             >⋯</button>
             {menuOpen && (
               <div className="lm-reflection-card-menu" role="menu">
-                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onEdit(item); }}>Bearbeiten</button>
+                <button type="button" role="menuitem" disabled={readOnly} onClick={() => { setMenuOpen(false); onEdit(item); }}>Bearbeiten</button>
                 {otherCategories.map((target) => (
-                  <button type="button" role="menuitem" key={target.id} onClick={() => { setMenuOpen(false); onMove(item, target.id); }}>
+                  <button type="button" role="menuitem" key={target.id} disabled={readOnly} onClick={() => { setMenuOpen(false); onMove(item, target.id); }}>
                     Nach {target.label} verschieben
                   </button>
                 ))}
-                <button type="button" role="menuitem" className="is-danger" onClick={() => { setMenuOpen(false); onDelete(item); }}>Löschen</button>
+                <button type="button" role="menuitem" className="is-danger" disabled={readOnly} onClick={() => { setMenuOpen(false); onDelete(item); }}>Löschen</button>
               </div>
             )}
           </div>
@@ -90,7 +90,7 @@ function ReflectionCard({ item, presentationMode, pendingLike, onLike, onEdit, o
       </div>
       <p>{item.content}</p>
       <div className="lm-reflection-card-footer">
-        <button type="button" className="lm-reflection-like" onClick={() => onLike(item)} disabled={pendingLike(item)} aria-label={`Aussage unterstützen, aktuell ${item.likes} Unterstützungen`}>
+        <button type="button" className="lm-reflection-like" onClick={() => onLike(item)} disabled={readOnly || pendingLike(item)} aria-label={`Aussage unterstützen, aktuell ${item.likes} Unterstützungen`}>
           <span aria-hidden="true">♥</span> {item.likes}
         </button>
         {!presentationMode && <span className="lm-reflection-drag-hint" aria-hidden="true">↕</span>}
@@ -99,35 +99,41 @@ function ReflectionCard({ item, presentationMode, pendingLike, onLike, onEdit, o
   );
 }
 
-function ReflectionColumn({ category, items, presentationMode, draggedId, onAdd, onDrop, ...handlers }) {
+function ReflectionColumn({ category, items, presentationMode, readOnly, draggedId, onAdd, onDrop, still, ...handlers }) {
+  const [hovered, setHovered] = useState(false);
   const isDropTarget = draggedId && draggedId !== null;
   const canTapToAdd = category.id === 'koffer' || category.id === 'muellkorb';
   const handleColumnClick = (event) => {
-    if (presentationMode || !canTapToAdd || event.target.closest?.('button, a, input, textarea, select, [role="menu"], .lm-reflection-card')) return;
+    if (readOnly || presentationMode || !canTapToAdd || event.target.closest?.('button, a, input, textarea, select, [role="menu"], .lm-reflection-card')) return;
     onAdd(category.id);
   };
 
   return (
     <section
       className={`lm-reflection-column lm-reflection-column--${category.id}${isDropTarget ? ' is-drop-target' : ''}`}
-      onDragOver={(event) => { if (!presentationMode) event.preventDefault(); }}
-      onDrop={(event) => { event.preventDefault(); if (!presentationMode) onDrop(category.id); }}
+      onDragOver={(event) => { if (!readOnly && !presentationMode) event.preventDefault(); }}
+      onDrop={(event) => { event.preventDefault(); if (!readOnly && !presentationMode) onDrop(category.id); }}
       onClick={handleColumnClick}
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHovered(true); }}
+      onPointerLeave={() => setHovered(false)}
       aria-labelledby={`reflection-column-${category.id}`}
     >
       <header className="lm-reflection-column-header">
-        <div><span className="lm-reflection-column-icon" aria-hidden="true">{categoryIcon(category.id)}</span><div><h2 id={`reflection-column-${category.id}`}>{category.title}</h2><p>{category.description}</p></div></div>
+        <div><span className="lm-reflection-column-icon" aria-hidden="true">{canTapToAdd ? <ReflectionModel model={category.id} open={hovered || Boolean(isDropTarget)} still={still} /> : categoryIcon(category.id)}</span><div><h2 id={`reflection-column-${category.id}`}>{category.title}</h2><p>{category.description}</p></div></div>
         <span className="lm-reflection-count" aria-label={`${items.length} Beiträge`}>{items.length}</span>
       </header>
-      {!presentationMode && <button type="button" className="lm-reflection-add" onClick={() => onAdd(category.id)}>＋ Beitrag</button>}
+      {!presentationMode && <button type="button" disabled={readOnly} className="lm-reflection-add" onClick={() => onAdd(category.id)}>＋ Beitrag</button>}
       <div className="lm-reflection-card-list">
-        {items.length ? items.map((item) => <ReflectionCard key={item.id} item={item} presentationMode={presentationMode} {...handlers} />) : <p className="lm-reflection-empty">Noch keine Beiträge</p>}
+        {items.length ? items.map((item) => <ReflectionCard key={item.id} item={item} presentationMode={presentationMode} readOnly={readOnly} {...handlers} />) : <p className="lm-reflection-empty">Noch keine Beiträge</p>}
       </div>
     </section>
   );
 }
 
 export default function ReflectionBoard({ onPresentationChange }) {
+  const online = useIsOnline();
+  const [staleOfflineSnapshot, setStaleOfflineSnapshot] = useState(false);
+  const readOnly = !online || staleOfflineSnapshot;
   const [board, setBoard] = useState(null);
   const [metadata, setMetadata] = useState(EMPTY_METADATA);
   const [loading, setLoading] = useState(true);
@@ -148,11 +154,26 @@ export default function ReflectionBoard({ onPresentationChange }) {
   const editorInputRef = useRef(null);
   const metadataTimerRef = useRef(null);
   const metadataReadyRef = useRef(false);
+  const metadataDirtyRef = useRef(false);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+
+  useEffect(() => {
+    if (!readOnly) return;
+    setEditor(null);
+    setPendingDelete(null);
+    setNewReflectionOpen(false);
+  }, [readOnly]);
 
   const load = useCallback(async () => {
     try {
+      window.clearTimeout(metadataTimerRef.current);
+      metadataDirtyRef.current = false;
+      metadataReadyRef.current = false;
       setLoading(true);
-      const nextBoard = normalizeBoard(await getReflectionBoard());
+      const response = await getReflectionBoard();
+      setStaleOfflineSnapshot(isOfflineFallback(response));
+      const nextBoard = normalizeBoard(response);
       const nextMetadata = {
         ...EMPTY_METADATA,
         ...nextBoard.metadata,
@@ -161,17 +182,30 @@ export default function ReflectionBoard({ onPresentationChange }) {
       setBoard(nextBoard);
       setMetadata(nextMetadata);
       metadataReadyRef.current = true;
-      if (!nextBoard.question) {
+      if (!nextBoard.question && online) {
         const question = chooseNextReflectionQuestion();
         setBoard((current) => current ? { ...current, question } : current);
-        updateReflectionBoard({ question }).catch(() => {});
       }
     } catch {
       setError('Die Reflexion konnte nicht geladen werden. Bitte versuche es erneut.');
     } finally { setLoading(false); }
-  }, []);
+  }, [online]);
 
   useEffect(() => { load(); return () => window.clearTimeout(metadataTimerRef.current); }, [load]);
+
+  useEffect(() => {
+    const snapshotCleared = () => {
+      setStaleOfflineSnapshot(false);
+      setBoard(null);
+      setMetadata(EMPTY_METADATA);
+      metadataReadyRef.current = false;
+      metadataDirtyRef.current = false;
+      window.clearTimeout(metadataTimerRef.current);
+      load();
+    };
+    window.addEventListener('lm-offline-snapshot-cleared', snapshotCleared);
+    return () => window.removeEventListener('lm-offline-snapshot-cleared', snapshotCleared);
+  }, [load]);
 
   useEffect(() => {
     onPresentationChange?.(presentationMode);
@@ -213,16 +247,25 @@ export default function ReflectionBoard({ onPresentationChange }) {
   }, [editor]);
 
   useEffect(() => {
-    if (!metadataReadyRef.current || !board) return undefined;
+    if (!canAutosaveReflectionMetadata({ ready: metadataReadyRef.current, hasBoard: Boolean(board), readOnly, dirty: metadataDirtyRef.current })) return undefined;
     window.clearTimeout(metadataTimerRef.current);
     metadataTimerRef.current = window.setTimeout(() => {
+      if (!canAutosaveReflectionMetadata({ ready: metadataReadyRef.current, hasBoard: Boolean(board), readOnly: readOnlyRef.current || !navigator.onLine, dirty: metadataDirtyRef.current })) return;
+      metadataDirtyRef.current = false;
       updateReflectionBoard({ metadata }).then((next) => setBoard((current) => ({ ...normalizeBoard(next), question: current?.question || next.question }))).catch(() => {});
     }, 500);
     return () => window.clearTimeout(metadataTimerRef.current);
-  }, [metadata, board?.id]);
+  }, [metadata, board?.id, readOnly]);
+
+  useEffect(() => {
+    if (!readOnly) return;
+    metadataDirtyRef.current = false;
+    window.clearTimeout(metadataTimerRef.current);
+  }, [readOnly]);
 
   const saveItem = async (event) => {
     event?.preventDefault();
+    if (readOnly) return;
     const content = String(editor?.content || '').trim();
     if (!content) return;
     try {
@@ -238,6 +281,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
   };
 
   const moveItem = async (item, category) => {
+    if (readOnly) return;
     try {
       const updated = normalizeReflectionItem(await updateReflectionItem(item.id, { category }));
       setBoard((current) => ({ ...current, items: current.items.map((candidate) => candidate.id === updated.id ? updated : candidate) }));
@@ -245,7 +289,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
   };
 
   const likeItem = async (item) => {
-    if (pendingLikes.has(item.id)) return;
+    if (readOnly || pendingLikes.has(item.id)) return;
     setPendingLikes((current) => new Set(current).add(item.id));
     try {
       const result = await likeReflectionItem(item.id);
@@ -255,7 +299,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
   };
 
   const deleteItem = async () => {
-    if (!pendingDelete) return;
+    if (readOnly || !pendingDelete) return;
     try {
       await deleteReflectionItem(pendingDelete.id);
       setBoard((current) => ({ ...current, items: current.items.filter((item) => item.id !== pendingDelete.id) }));
@@ -264,6 +308,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
   };
 
   const resetBoard = async () => {
+    if (readOnly) return;
     try {
       const next = normalizeBoard(await resetReflectionBoard({ preserveMetadata, metadata: preserveMetadata ? metadata : undefined }));
       const question = chooseNextReflectionQuestion();
@@ -276,6 +321,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
   };
 
   const randomizeQuestion = async () => {
+    if (readOnly) return;
     const question = chooseNextReflectionQuestion(board?.question);
     setBoard((current) => ({ ...current, question }));
     try { await updateReflectionBoard({ question }); } catch { setError('Die Frage konnte nicht gespeichert werden.'); }
@@ -288,7 +334,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
     window.clearTimeout(presentationTimerRef.current);
     setPresentationMode(true);
     try {
-      await boardRef.current?.requestFullscreen?.();
+      await requestWorkspaceFullscreen(boardRef.current);
     } catch {
       // Fullscreen can be blocked by the browser; the distraction-free view still works.
     }
@@ -315,7 +361,7 @@ export default function ReflectionBoard({ onPresentationChange }) {
     if (!reducedMotion) {
       setPresentationAnimating(true);
       window.clearTimeout(presentationTimerRef.current);
-      presentationTimerRef.current = window.setTimeout(() => setPresentationAnimating(false), presentationQueue[nextStep].category === 'muellkorb' ? 3850 : SUITCASE_PLAYBACK_DURATION);
+      presentationTimerRef.current = window.setTimeout(() => setPresentationAnimating(false), PRESENTATION_DURATION[presentationQueue[nextStep].category]);
     }
   };
   const restartPresentation = () => {
@@ -328,6 +374,8 @@ export default function ReflectionBoard({ onPresentationChange }) {
     category={category}
     items={summary.groups[category.id]}
     presentationMode={presentationMode}
+    readOnly={readOnly}
+    still={reducedMotion}
     draggedId={draggedId}
     onAdd={(categoryId) => setEditor({ category: categoryId, content: '' })}
     onDrop={(categoryId) => {
@@ -350,35 +398,37 @@ export default function ReflectionBoard({ onPresentationChange }) {
   />;
 
   return (
-    <main className={`lm-reflection-board${presentationMode ? ' is-presentation' : ''}`}>
+    <main ref={boardRef} className={`lm-reflection-board${presentationMode ? ' is-presentation' : ''}`}>
       <header className="lm-reflection-hero">
         <div><span className="lm-reflection-kicker">Unterrichtsreflexion</span><h1>Koffer oder Müllkorb?</h1><p>Was nehmen wir aus der heutigen Stunde mit?</p></div>
         {!presentationMode && <div className="lm-reflection-toolbar">
           <button type="button" className="lm-button lm-button-secondary" onClick={() => setSummaryOpen((open) => !open)}>{summaryOpen ? 'Tafel' : 'Zusammenfassung'}</button>
           <button type="button" className="lm-button lm-button-secondary" onClick={openPresentation}>Zusammenfassung präsentieren</button>
           <button type="button" className="lm-button lm-button-secondary" onClick={exportPdf}>PDF exportieren</button>
-          <button type="button" className="lm-button lm-button-primary" onClick={() => setNewReflectionOpen(true)}>Neue Reflexion</button>
+          <button type="button" className="lm-button lm-button-primary" disabled={readOnly} onClick={() => setNewReflectionOpen(true)}>Neue Reflexion</button>
         </div>}
       </header>
+
+      {readOnly && !presentationMode && <p className="lm-reflection-footnote" role="status">Offline-Kopie · schreibgeschützt. Änderungen sind erst wieder online möglich.</p>}
 
       {!presentationMode && <section className="lm-reflection-meta" aria-label="Reflexions-Metadaten">
         {[
           ['subject', 'Fach'], ['className', 'Klasse'], ['topic', 'Thema'], ['date', 'Datum'],
-        ].map(([key, label]) => <label key={key}>{label}<input type={key === 'date' ? 'date' : 'text'} value={metadata[key]} onChange={(event) => setMetadata((current) => ({ ...current, [key]: event.target.value }))} placeholder={label} /></label>)}
+        ].map(([key, label]) => <label key={key}>{label}<input disabled={readOnly} type={key === 'date' ? 'date' : 'text'} value={metadata[key]} onChange={(event) => { metadataDirtyRef.current = true; setMetadata((current) => ({ ...current, [key]: event.target.value })); }} placeholder={label} /></label>)}
       </section>}
 
-      {!presentationMode && <section className="lm-reflection-question" aria-live="polite"><div><span>💬 Reflexionsfrage</span><strong>{board.question}</strong></div><button type="button" className="lm-button lm-button-secondary" onClick={randomizeQuestion}>Neue Frage</button></section>}
+      {!presentationMode && <section className="lm-reflection-question" aria-live="polite"><div><span>💬 Reflexionsfrage</span><strong>{board.question}</strong></div><button type="button" disabled={readOnly} className="lm-button lm-button-secondary" onClick={randomizeQuestion}>Neue Frage</button></section>}
 
       {error && !presentationMode && <div className="lm-reflection-error" role="status">{error} <button type="button" onClick={() => setError('')}>Schließen</button></div>}
 
       {presentationMode ? <section className="lm-reflection-presentation" aria-label="Reflexionspräsentation">
         <div className="lm-reflection-presentation-stage" aria-live="polite">
           {presentationItem ? <article key={presentationItem.id} className={`lm-reflection-presentation-item lm-reflection-presentation-item--${presentationItem.category}${reducedMotion ? ' is-reduced-motion' : ''}`}>
-            {presentationIsTrash ? <div className="lm-reflection-trash-scene"><p className="lm-reflection-presentation-sentence">{presentationItem.content}</p><span className="lm-reflection-trash-lid" aria-hidden="true">▰</span><span className="lm-reflection-trash-bin" aria-hidden="true">🗑️</span><span className="lm-reflection-trash-pop" aria-hidden="true">✦<i>★</i><b>✦</b></span></div> : <><p className="lm-reflection-presentation-sentence lm-reflection-presentation-sentence--suitcase">{presentationItem.content}</p><SuitcaseScene playback /></>}
+            {presentationIsTrash ? <div className="lm-reflection-trash-scene"><p className="lm-reflection-presentation-sentence">{presentationItem.content}</p><ReflectionModel model="muellkorb" playback still={reducedMotion} /></div> : <><p className="lm-reflection-presentation-sentence lm-reflection-presentation-sentence--suitcase">{presentationItem.content}</p><div className="lm-reflection-suitcase-scene"><ReflectionModel model="koffer" playback still={reducedMotion} /></div></>}
           </article> : <div className="lm-reflection-presentation-intro">
             <div className="lm-reflection-presentation-intro-destinations" aria-hidden="true">
-              <SuitcaseScene />
-              <div className="lm-reflection-trash-scene"><span className="lm-reflection-trash-lid">▰</span><span className="lm-reflection-trash-bin">🗑️</span></div>
+              <IntroDestination model="koffer" still={reducedMotion} />
+              <IntroDestination model="muellkorb" still={reducedMotion} />
             </div>
             <p>Was nehme ich aus der heutigen Stunde mit?</p>
             <p>Was lasse ich hier?</p>
@@ -397,9 +447,9 @@ export default function ReflectionBoard({ onPresentationChange }) {
 
       {!presentationMode && <p className="lm-reflection-footnote">Beiträge bleiben in deiner geschützten Lehrermaps-Arbeitsumgebung. PNG-Export ist bewusst nicht enthalten, weil dafür keine neue Abhängigkeit ergänzt wird.</p>}
 
-      {editor && <div className="lm-dialog-backdrop lm-reflection-editor-backdrop" onClick={closeEditor}><form className="lm-reflection-editor lm-modal-surface" role="dialog" aria-modal="true" aria-labelledby="reflection-editor-title" onClick={(event) => event.stopPropagation()} onSubmit={saveItem} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeEditor(); } if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); saveItem(event); } }}><div className="lm-reflection-editor-heading"><div><span className="lm-reflection-kicker">Beitrag</span><h2 id="reflection-editor-title">{editor.id ? 'Beitrag bearbeiten' : 'Gedanken festhalten'}</h2></div><button type="button" className="lm-reflection-icon-button" onClick={closeEditor} aria-label="Dialog schließen">×</button></div><textarea ref={editorInputRef} value={editor.content} onChange={(event) => setEditor((current) => ({ ...current, content: event.target.value }))} placeholder="Was möchtest du festhalten?" maxLength={2000} rows={4} aria-label="Beitrag" /><div className="lm-reflection-editor-categories" role="group" aria-label="Kategorie">{REFLECTION_CATEGORIES.map((category) => <button key={category.id} type="button" className={editor.category === category.id ? 'is-active' : ''} onClick={() => setEditor((current) => ({ ...current, category: category.id }))}>{categoryIcon(category.id)} {category.label}</button>)}</div><div className="lm-reflection-editor-actions"><span>Enter speichert · Shift+Enter macht eine neue Zeile · Escape schließt</span><button type="button" className="lm-button lm-button-secondary" onClick={closeEditor}>Abbrechen</button><button type="submit" className="lm-button lm-button-primary" disabled={!editor.content.trim()}>Hinzufügen</button></div></form></div>}
+      {editor && <div className="lm-dialog-backdrop lm-reflection-editor-backdrop" onClick={closeEditor}><form className="lm-reflection-editor lm-modal-surface" role="dialog" aria-modal="true" aria-labelledby="reflection-editor-title" onClick={(event) => event.stopPropagation()} onSubmit={saveItem} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeEditor(); } if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); saveItem(event); } }}><div className="lm-reflection-editor-heading"><div><span className="lm-reflection-kicker">Beitrag</span><h2 id="reflection-editor-title">{editor.id ? 'Beitrag bearbeiten' : 'Gedanken festhalten'}</h2></div><button type="button" className="lm-reflection-icon-button" onClick={closeEditor} aria-label="Dialog schließen">×</button></div><textarea disabled={readOnly} ref={editorInputRef} value={editor.content} onChange={(event) => setEditor((current) => ({ ...current, content: event.target.value }))} placeholder="Was möchtest du festhalten?" maxLength={2000} rows={4} aria-label="Beitrag" /><div className="lm-reflection-editor-categories" role="group" aria-label="Kategorie">{REFLECTION_CATEGORIES.map((category) => <button key={category.id} type="button" disabled={readOnly} className={editor.category === category.id ? 'is-active' : ''} onClick={() => setEditor((current) => ({ ...current, category: category.id }))}>{categoryIcon(category.id)} {category.label}</button>)}</div><div className="lm-reflection-editor-actions"><span>Enter speichert · Shift+Enter macht eine neue Zeile · Escape schließt</span><button type="button" className="lm-button lm-button-secondary" onClick={closeEditor}>Abbrechen</button><button type="submit" className="lm-button lm-button-primary" disabled={readOnly || !editor.content.trim()}>Hinzufügen</button></div></form></div>}
 
-      {newReflectionOpen && <div className="lm-dialog-backdrop" onClick={() => setNewReflectionOpen(false)}><div className="lm-reflection-reset-dialog lm-modal-surface" role="dialog" aria-modal="true" aria-labelledby="reflection-reset-title" onClick={(event) => event.stopPropagation()}><h2 id="reflection-reset-title">Neue Reflexion starten?</h2><p>Alle Beiträge und Unterstützungen der aktuellen Reflexion werden gelöscht. Dieser Schritt kann nicht rückgängig gemacht werden.</p><label className="lm-reflection-check"><input type="checkbox" checked={preserveMetadata} onChange={(event) => setPreserveMetadata(event.target.checked)} /> Fach, Klasse, Thema und Datum übernehmen</label><div className="lm-reflection-editor-actions"><button type="button" className="lm-button lm-button-secondary" onClick={() => setNewReflectionOpen(false)}>Abbrechen</button><button type="button" className="lm-button lm-button-primary" onClick={resetBoard}>Neue Reflexion</button></div></div></div>}
+      {newReflectionOpen && <div className="lm-dialog-backdrop" onClick={() => setNewReflectionOpen(false)}><div className="lm-reflection-reset-dialog lm-modal-surface" role="dialog" aria-modal="true" aria-labelledby="reflection-reset-title" onClick={(event) => event.stopPropagation()}><h2 id="reflection-reset-title">Neue Reflexion starten?</h2><p>Alle Beiträge und Unterstützungen der aktuellen Reflexion werden gelöscht. Dieser Schritt kann nicht rückgängig gemacht werden.</p><label className="lm-reflection-check"><input type="checkbox" disabled={readOnly} checked={preserveMetadata} onChange={(event) => setPreserveMetadata(event.target.checked)} /> Fach, Klasse, Thema und Datum übernehmen</label><div className="lm-reflection-editor-actions"><button type="button" className="lm-button lm-button-secondary" onClick={() => setNewReflectionOpen(false)}>Abbrechen</button><button type="button" className="lm-button lm-button-primary" disabled={readOnly} onClick={resetBoard}>Neue Reflexion</button></div></div></div>}
       <ConfirmModal open={Boolean(pendingDelete)} title="Beitrag löschen?" message="Der Beitrag und seine Unterstützungen werden dauerhaft gelöscht." onClose={() => setPendingDelete(null)} onConfirm={deleteItem} />
     </main>
   );

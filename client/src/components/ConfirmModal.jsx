@@ -1,4 +1,4 @@
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { useLang } from '../contexts/LangContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 

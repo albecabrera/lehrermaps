@@ -1,3 +1,4 @@
+import { ink } from '../lib/ink';
 import { useState, useEffect, useCallback } from 'react';
 import { getExams, createExam, deleteExam, updateExam } from '../lib/api';
 import BrandMark from './BrandMark';
@@ -83,6 +84,17 @@ function fmtCountdown(ds, ts) {
   if (d > 0) return `${d}T ${h}Std`;
   if (h > 0) return `${h}Std ${m}Min`;
   return `${m}Min`;
+}
+
+function requestErrorMessage(error, action = 'Speichern') {
+  const status = error?.response?.status;
+  if (!error?.response || error?.code === 'ERR_NETWORK' || error?.code === 'ECONNABORTED') {
+    return `Der Dienst ist gerade nicht erreichbar. Bitte prüfe die Verbindung und versuche es erneut.`;
+  }
+  if (status === 400) return error.response.data?.error || 'Bitte prüfe die Pflichtfelder.';
+  if (status === 401) return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.';
+  if (status === 403) return 'Termine dürfen nur von Lehrkräften geändert werden.';
+  return `${action} nicht möglich. Bitte versuche es erneut.`;
 }
 
 // ── columns ───────────────────────────────────────────────────────────────────
@@ -176,7 +188,7 @@ function ExamCard({ exam, onDelete, onEdit, onExpand, col, index }) {
           display: 'flex', alignItems: 'center', gap: 6,
           fontSize: 13, fontWeight: 600, color: 'var(--c-text-2)',
         }}>
-          <svg width="13" height="13" viewBox="0 0 12 12" fill="none" style={{ color: col.color, flexShrink: 0 }}>
+          <svg width="13" height="13" viewBox="0 0 12 12" fill="none" style={{ color: ink(col.color), flexShrink: 0 }}>
             <rect x="1" y="2" width="10" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.3"/>
             <path d="M4 1v2M8 1v2M1 5h10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
           </svg>
@@ -184,7 +196,7 @@ function ExamCard({ exam, onDelete, onEdit, onExpand, col, index }) {
           {exam.exam_time && (
             <span style={{
               fontSize: 12, fontWeight: 800,
-              background: `${col.color}18`, color: col.color,
+              background: `${col.color}18`, color: ink(col.color),
               padding: '1px 8px', borderRadius: 12,
               border: `1px solid ${col.color}28`,
             }}>
@@ -218,7 +230,7 @@ function ExamCard({ exam, onDelete, onEdit, onExpand, col, index }) {
             className={col.urgent ? 'eb-pulse-dot' : undefined}
             style={{
               fontSize: 15, fontWeight: 900,
-              color: col.color,
+              color: ink(col.color),
               fontFamily: '"DM Mono", monospace',
               background: `${col.color}12`,
               padding: '4px 14px', borderRadius: 20,
@@ -239,7 +251,7 @@ function Tag({ color, children }) {
   return (
     <span style={{
       fontSize:11, fontWeight:700, padding:'3px 10px',
-      background:`${color}18`, color, borderRadius:20,
+      background:`${color}18`, color: ink(color), borderRadius:20,
       border:`1px solid ${color}35`,
       letterSpacing:.2,
     }}>
@@ -347,7 +359,7 @@ function ExamForm({ initial, onSave, onClose }) {
     }
     setSaving(true); setErr('');
     try { await onSave(form); }
-    catch { setErr('Fehler beim Speichern.'); setSaving(false); }
+    catch (error) { setErr(requestErrorMessage(error)); setSaving(false); }
   };
 
   return (
@@ -414,13 +426,17 @@ function ExamForm({ initial, onSave, onClose }) {
 export default function ExamBoard({ onDismiss }) {
   const [exams, setExams]     = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing]   = useState(null);
   const [expandedCard, setExpandedCard] = useState(null);
 
   const load = useCallback(async () => {
-    try { const d = await getExams(); setExams(d); } catch {}
-    setLoading(false);
+    setLoading(true);
+    setLoadError('');
+    try { const d = await getExams(); setExams(d); }
+    catch (error) { setLoadError(requestErrorMessage(error, 'Laden')); }
+    finally { setLoading(false); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -502,7 +518,7 @@ export default function ExamBoard({ onDismiss }) {
             </div>
           </div>
 
-          <button onClick={() => setShowForm(true)} className="eb-btn-primary" style={{
+          <button type="button" onClick={() => setShowForm(true)} className="eb-btn-primary" aria-label="Neuen Termin hinzufügen" style={{
             height:40, padding:'0 20px', border:'none', borderRadius:10,
             background:'linear-gradient(135deg, #E8472A 0%, #c43520 100%)',
             color:'#fff', fontSize:13, fontWeight:700,
@@ -527,9 +543,31 @@ export default function ExamBoard({ onDismiss }) {
             </svg>
             Lädt…
           </div>
+        ) : loadError ? (
+          <div role="alert" style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:14, color:'var(--c-text-2)', textAlign:'center', padding:24 }}>
+            <strong style={{ color:'var(--c-text)', fontSize:16 }}>Termine konnten nicht geladen werden.</strong>
+            <span>{loadError}</span>
+            <button type="button" onClick={load} className="eb-btn-primary" style={{
+              height:40, padding:'0 18px', border:'none', borderRadius:10,
+              background:'linear-gradient(135deg, #E8472A 0%, #c43520 100%)',
+              color:'#fff', fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:'inherit',
+            }}>
+              Erneut versuchen
+            </button>
+          </div>
         ) : sortedExams.length === 0 ? (
-          <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--c-text-3)', fontSize:15 }}>
-            Keine Termine eingetragen.
+          <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:16, color:'var(--c-text-3)', fontSize:15, padding:24, textAlign:'center' }}>
+            <span>Keine Termine eingetragen.</span>
+            <button type="button" onClick={() => setShowForm(true)} className="eb-btn-primary" style={{
+              height:44, padding:'0 22px', border:'none', borderRadius:10,
+              background:'linear-gradient(135deg, #E8472A 0%, #c43520 100%)',
+              color:'#fff', fontSize:14, fontWeight:700, cursor:'pointer', fontFamily:'inherit',
+              display:'flex', alignItems:'center', gap:8,
+              boxShadow:'0 4px 16px rgba(232,71,42,.35)',
+            }}>
+              <span aria-hidden="true" style={{ fontSize:18, lineHeight:1 }}>＋</span>
+              Klassenarbeit oder Klausur hinzufügen
+            </button>
           </div>
         ) : (
           <div className="eb-grid-bg" style={{
@@ -553,6 +591,26 @@ export default function ExamBoard({ onDismiss }) {
             })}
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          aria-label="Neuen Termin hinzufügen"
+          className="eb-btn-primary"
+          style={{
+            position:'absolute', zIndex:2,
+            right:'max(18px, env(safe-area-inset-right))',
+            bottom:'calc(84px + env(safe-area-inset-bottom))',
+            minHeight:48, padding:'0 20px', border:'none', borderRadius:999,
+            background:'linear-gradient(135deg, #E8472A 0%, #c43520 100%)',
+            color:'#fff', fontSize:14, fontWeight:700, cursor:'pointer', fontFamily:'inherit',
+            display:'flex', alignItems:'center', gap:8,
+            boxShadow:'0 8px 24px rgba(232,71,42,.42)',
+          }}
+        >
+          <span aria-hidden="true" style={{ fontSize:20, lineHeight:1 }}>＋</span>
+          Neuer Termin
+        </button>
 
         {showForm && <ExamForm onSave={handleCreate} onClose={() => setShowForm(false)}/>}
         {editing  && <ExamForm initial={editing} onSave={handleUpdate} onClose={() => setEditing(null)}/>}
@@ -633,14 +691,14 @@ function ExpandedCardOverlay({ exam, col, onClose, onDelete, onEdit }) {
 
         {/* date row */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, color: 'var(--c-text-2)', fontWeight: 600 }}>
-          <svg width="18" height="18" viewBox="0 0 12 12" fill="none" style={{ color: col.color, flexShrink: 0 }}>
+          <svg width="18" height="18" viewBox="0 0 12 12" fill="none" style={{ color: ink(col.color), flexShrink: 0 }}>
             <rect x="1" y="2" width="10" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.3"/>
             <path d="M4 1v2M8 1v2M1 5h10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
           </svg>
           {fmtDate(exam.exam_date)}
           {exam.exam_time && (
             <span style={{
-              fontSize: 13, background: `${col.color}18`, color: col.color,
+              fontSize: 13, background: `${col.color}18`, color: ink(col.color),
               padding: '3px 12px', borderRadius: 20, fontWeight: 800,
             }}>
               {exam.exam_time.slice(0, 5)} Uhr
@@ -657,12 +715,12 @@ function ExpandedCardOverlay({ exam, col, onClose, onDelete, onEdit }) {
           boxShadow: `inset 0 1px 0 ${col.color}15`,
         }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: col.color, opacity: .7 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: ink(col.color), opacity: .7 }}>
               Countdown
             </span>
             <span
               className={col.urgent ? 'eb-pulse eb-pulse-dot' : undefined}
-              style={{ fontSize: 38, fontWeight: 900, color: col.color, fontFamily: '"DM Mono",monospace', lineHeight: 1 }}
+              style={{ fontSize: 38, fontWeight: 900, color: ink(col.color), fontFamily: '"DM Mono",monospace', lineHeight: 1 }}
             >
               {fmtCountdown(exam.exam_date, exam.exam_time)}
             </span>
@@ -678,7 +736,7 @@ function ExpandedCardOverlay({ exam, col, onClose, onDelete, onEdit }) {
               width: 58, height: 58, borderRadius: '50%',
               background: 'var(--c-bg)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 15, fontWeight: 900, color: col.color,
+              fontSize: 15, fontWeight: 900, color: ink(col.color),
             }}>
               {Math.round(pct)}%
             </div>

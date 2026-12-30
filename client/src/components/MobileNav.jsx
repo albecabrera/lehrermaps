@@ -1,7 +1,9 @@
-import { createPortal } from 'react-dom';
+import { ink } from '../lib/ink';
+import { openWebsite } from '../lib/websiteNavigation';
+import { createPortal } from '../lib/workspaceSurface';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useEscapeKey } from '../hooks/useEscapeKey';
-import { BugChecklistIcon } from './BugChecklist';
+import { HeaderIcon } from './HeaderIcons';
 import { ONE_NOTE_APP_URL } from '../lib/externalApps';
 
 // Shared icons for mobile navigation.
@@ -38,7 +40,7 @@ export const navIcons = {
 // verdeckt daher nie Inhalt. items: [{ id, label, icon, onClick }]
 export function MobileBottomNav({ accent, items, active }) {
   return (
-    <nav style={{
+    <nav className="lm-mobile-bottom-nav" aria-label="Navigation" style={{
       flexShrink: 0, display: 'flex',
       borderTop: '1px solid var(--c-border)',
       background: 'var(--c-surface)',
@@ -51,11 +53,13 @@ export function MobileBottomNav({ accent, items, active }) {
             key={item.id}
             onClick={item.onClick}
             aria-label={item.label}
+            aria-current={on ? 'page' : undefined}
+            className={on ? 'is-active' : undefined}
             style={{
               flex: 1, height: 54, border: 'none', background: 'transparent',
               display: 'flex', flexDirection: 'column', alignItems: 'center',
               justifyContent: 'center', gap: 3, cursor: 'pointer',
-              color: on ? accent : 'var(--c-text-3)', fontFamily: 'inherit',
+              color: on ? ink(accent) : 'var(--c-text-3)', fontFamily: 'inherit',
               transition: 'color .15s',
             }}
           >
@@ -70,19 +74,7 @@ export function MobileBottomNav({ accent, items, active }) {
   );
 }
 
-const toolIcons = {
-  tools: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14.6 5.1a5 5 0 0 0-6.5 6.5l-5.4 5.4a2 2 0 0 0 2.8 2.8l5.4-5.4a5 5 0 0 0 6.5-6.5l-3.3 3.3-3.3-3.3 3.8-2.8Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>,
-  randomizer: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.8"/><circle cx="8" cy="8" r="1.25" fill="currentColor"/><circle cx="16" cy="8" r="1.25" fill="currentColor"/><circle cx="12" cy="12" r="1.25" fill="currentColor"/><circle cx="8" cy="16" r="1.25" fill="currentColor"/><circle cx="16" cy="16" r="1.25" fill="currentColor"/></svg>,
-  reflection: <span className="lm-workspace-tools-dual-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="8" width="18" height="12" rx="2" stroke="currentColor" strokeWidth="1.7"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v6m4-6v6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg></span>,
-  timer: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="13" r="8" stroke="currentColor" strokeWidth="1.8"/><path d="M12 13V8m0 5 3 2M9 2h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>,
-  hangman: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21h15M6 21V3h10v4"/><circle cx="16" cy="10" r="2"/><path d="M16 12v4m0-3-3 2m3-2 3 2m-3 1-2 3m2-3 2 3"/></svg>,
-  qrCode: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.7"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM5.5 5.5h2v2h-2zM16.5 5.5h2v2h-2zM5.5 16.5h2v2h-2zM14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>,
-  brainstorm: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18h6m-5 3h4m-2-19a7 7 0 0 0-4 12.75c.7.48 1 1.03 1 1.75h6c0-.72.3-1.27 1-1.75A7 7 0 0 0 12 2Z"/><path d="M12 5v2m-4 1 1.5 1m5-1L13 9"/></svg>,
-  shortLink: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.5-2.5a5 5 0 0 0-7.07-7.07l-1.44 1.44"/><path d="M14 11a5 5 0 0 0-7.07 0l-2.5 2.5a5 5 0 0 0 7.07 7.07l1.44-1.44"/></svg>,
-  logout: <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M13 7l5 5-5 5m-9-5h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>,
-};
-
-export function WorkspaceToolsMenu({ onRandomizer, onReflection, onClassroomTimer, onHangman, onQrCode, onBrainstormingBoard, onShortLink, onBugChecklist, onLogout, onSelection, mobile = false }) {
+export function WorkspaceToolsMenu({ onRandomizer, onReflection, onClassroomTimer, onHangman, onQrCode, onBrainstormingBoard, onShortLink, onBugChecklist, onLogout, onSelection, smartboardMode, smartboardActive, onSmartboardModeChange, mobile = false }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -170,7 +162,7 @@ export function WorkspaceToolsMenu({ onRandomizer, onReflection, onClassroomTime
     >
       <button
         ref={triggerRef}
-        className="lm-workspace-tool lm-workspace-tools-trigger"
+        className="lm-workspace-tool lm-workspace-tools-trigger lm-icon-host"
         type="button"
         onClick={handleTriggerClick}
         aria-expanded={open}
@@ -179,19 +171,26 @@ export function WorkspaceToolsMenu({ onRandomizer, onReflection, onClassroomTime
         aria-label="Tools"
         title="Tools"
       >
-        {toolIcons.tools}
+        <HeaderIcon name="tools" />
+        {mobile && <span>Werkzeuge</span>}
       </button>
       {open && (
         <div id={menuId} className="lm-workspace-tools-panel" role="menu" aria-label="Tools" onKeyDown={handleMenuKeyDown}>
-          <button type="button" role="menuitem" aria-label="Zufallsgenerator" title="Zufallsgenerator" onClick={() => selectItem(onRandomizer)}>{toolIcons.randomizer}<span className="lm-workspace-tools-label">Zufallsgenerator</span></button>
-          <button type="button" role="menuitem" aria-label="Koffer und Müllkorb" title="Koffer und Müllkorb" onClick={() => selectItem(onReflection)}>{toolIcons.reflection}<span className="lm-workspace-tools-label">Koffer &amp; Müllkorb</span></button>
-          {onClassroomTimer && <button type="button" role="menuitem" aria-label="Klassenzeit" title="Klassenzeit" onClick={() => selectItem(onClassroomTimer)}>{toolIcons.timer}<span className="lm-workspace-tools-label">Klassenzeit</span></button>}
-          {onHangman && <button type="button" role="menuitem" aria-label="Hangman" title="Hangman" onClick={() => selectItem(onHangman)}>{toolIcons.hangman}<span className="lm-workspace-tools-label">Hangman</span></button>}
-          {onQrCode && <button type="button" role="menuitem" aria-label="QR-Code-Generator" title="QR-Code-Generator" onClick={() => selectItem(onQrCode)}>{toolIcons.qrCode}<span className="lm-workspace-tools-label">QR-Code</span></button>}
-          {onBrainstormingBoard && <button type="button" role="menuitem" aria-label="Brainstorming-Board" title="Brainstorming-Board" onClick={() => selectItem(onBrainstormingBoard)}>{toolIcons.brainstorm}<span className="lm-workspace-tools-label">Brainstorming</span></button>}
-          {onShortLink && <button type="button" role="menuitem" aria-label="Kurzlink erstellen" title="Kurzlink erstellen" onClick={() => selectItem(onShortLink)}>{toolIcons.shortLink}<span className="lm-workspace-tools-label">Kurzlink</span></button>}
-          {onBugChecklist && <button type="button" role="menuitem" aria-label="Bugs-Checkliste" title="Bugs-Checkliste" onClick={() => selectItem(onBugChecklist)}><BugChecklistIcon size={20} /><span className="lm-workspace-tools-label">Bugs-Checkliste</span></button>}
-          {onLogout && <button type="button" role="menuitem" className="lm-workspace-tools-logout" aria-label="Abmelden" title="Abmelden" onClick={() => selectItem(onLogout)}>{toolIcons.logout}<span className="lm-workspace-tools-label">Abmelden</span></button>}
+          <button type="button" role="menuitem" className="lm-icon-host" aria-label="Presentify" onClick={() => selectItem(() => window.dispatchEvent(new Event('lm-presentify-open')))}><HeaderIcon name="presentify" /><span className="lm-workspace-tools-label">Presentify</span></button>
+          <button type="button" role="menuitem" className="lm-icon-host" aria-label="Zufallsgenerator" title="Zufallsgenerator" onClick={() => selectItem(onRandomizer)}><HeaderIcon name="randomizer" /><span className="lm-workspace-tools-label">Zufallsgenerator</span></button>
+          <button type="button" role="menuitem" className="lm-icon-host" aria-label="Koffer und Müllkorb" title="Koffer und Müllkorb" onClick={() => selectItem(onReflection)}><HeaderIcon name="reflection" /><span className="lm-workspace-tools-label">Koffer &amp; Müllkorb</span></button>
+          {onClassroomTimer && <button type="button" role="menuitem" className="lm-icon-host" aria-label="Klassenzeit" title="Klassenzeit" onClick={() => selectItem(onClassroomTimer)}><HeaderIcon name="timer" /><span className="lm-workspace-tools-label">Klassenzeit</span></button>}
+          {onHangman && <button type="button" role="menuitem" className="lm-icon-host" aria-label="Hangman" title="Hangman" onClick={() => selectItem(onHangman)}><HeaderIcon name="hangman" /><span className="lm-workspace-tools-label">Hangman</span></button>}
+          {onQrCode && <button type="button" role="menuitem" className="lm-icon-host" aria-label="QR-Code-Generator" title="QR-Code-Generator" onClick={() => selectItem(onQrCode)}><HeaderIcon name="qrCode" /><span className="lm-workspace-tools-label">QR-Code</span></button>}
+          {onBrainstormingBoard && <button type="button" role="menuitem" className="lm-icon-host" aria-label="Brainstorming-Board" title="Brainstorming-Board" onClick={() => selectItem(onBrainstormingBoard)}><HeaderIcon name="brainstorm" /><span className="lm-workspace-tools-label">Brainstorming</span></button>}
+          {onShortLink && <button type="button" role="menuitem" className="lm-icon-host" aria-label="Kurzlink erstellen" title="Kurzlink erstellen" onClick={() => selectItem(onShortLink)}><HeaderIcon name="shortLink" /><span className="lm-workspace-tools-label">Kurzlink</span></button>}
+          {onBugChecklist && <button type="button" role="menuitem" className="lm-icon-host" aria-label="Bugs-Checkliste" title="Bugs-Checkliste" onClick={() => selectItem(onBugChecklist)}><HeaderIcon name="bugs" /><span className="lm-workspace-tools-label">Bugs-Checkliste</span></button>}
+          {onSmartboardModeChange && <button type="button" role="menuitem" className="lm-icon-host lm-smartboard-mode-control" aria-label={`Smartboard-Modus: ${smartboardMode === 'auto' ? 'Automatisch' : smartboardActive ? 'Aktiv' : 'Aus'}. Modus wechseln`} aria-pressed={smartboardActive} title="Smartboard-Modus wechseln" onClick={() => selectItem(onSmartboardModeChange)}><HeaderIcon name="smartboard" /><span className="lm-workspace-tools-label">Smartboard: {smartboardMode === 'auto' ? 'Auto' : smartboardActive ? 'An' : 'Aus'}</span></button>}
+          <div className="lm-workspace-account-section" role="group" aria-label="LehrerMaps-Konto">
+            <span className="lm-workspace-account-heading" aria-hidden="true">LehrerMaps-Konto</span>
+            <button type="button" role="menuitem" className="lm-icon-host" aria-label="LehrerMaps-Passwort ändern" onClick={() => selectItem(() => window.dispatchEvent(new Event('lm-password-open')))}><HeaderIcon name="password" /><span className="lm-workspace-tools-label">LehrerMaps-Passwort ändern</span></button>
+            {onLogout && <button type="button" role="menuitem" className="lm-icon-host lm-workspace-tools-logout" aria-label="Abmelden" title="Abmelden" onClick={() => selectItem(onLogout)}><HeaderIcon name="logout" /><span className="lm-workspace-tools-label">Abmelden</span></button>}
+          </div>
         </div>
       )}
     </div>
@@ -200,25 +199,49 @@ export function WorkspaceToolsMenu({ onRandomizer, onReflection, onClassroomTime
 
 // „Mehr"-Bottom-Sheet: alles, was auf Desktop in der Kopfleiste wohnt,
 // aber mobil zu selten gebraucht wird, um Platz zu verdienen.
-// Lehrer-Einträge (Termine/Upload/Arbeitsblatt/Notion/Miro) erscheinen nur,
+// Lehrer-Einträge (Termine/Upload/Notion/Miro) erscheinen nur,
 // when the corresponding handlers are supplied.
 // nutzt dasselbe Sheet nur mit Theme/Sprache/Abmelden.
 export function MobileMoreSheet({
   open, onClose, t, accent,
   isDark, toggleTheme,
-  onExams, onQuickAccess, onWorksheet, onUpload, uploadDisabled, onBugChecklist, onClassroomTimer, onHangman, onQrCode, onBrainstormingBoard, onShortLink, onIdoceo, onUntis, onLogout,
-  onRandomizer, onReflection,
+  smartboardMode, smartboardActive, cycleSmartboardMode,
+  onExams, onContacts, onUpload, uploadDisabled, onBugChecklist, onClassroomTimer, onHangman, onQrCode, onBrainstormingBoard, onShortLink, onIdoceo, onUntis, onLogout,
+  onRandomizer, onReflection, onMaterials, onToggleAppRail, appRailVisible, onHideHeader, onLogineo,
   showWorkspaceTools = true,
   showTeacherLinks = false,
 }) {
+  const sheetRef = useRef(null);
   useEscapeKey(open, onClose);
+  useEffect(() => {
+    if (!open) return undefined;
+    const previousFocus = document.activeElement;
+    const sheet = sheetRef.current;
+    const focusable = () => [...sheet.querySelectorAll('button:not(:disabled), a[href], [tabindex="0"]')]
+      .filter((element) => element.getClientRects().length);
+    focusable()[0]?.focus();
+    const trapFocus = (event) => {
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    sheet.addEventListener('keydown', trapFocus);
+    return () => {
+      sheet.removeEventListener('keydown', trapFocus);
+      // Do not steal focus from a dialog launched by a sheet action.
+      if (document.activeElement === document.body || sheet.contains(document.activeElement)) previousFocus?.focus?.();
+    };
+  }, [open]);
   if (!open) return null;
 
   const row = (label, onClick, { disabled = false, danger = false, icon = null, className = '' } = {}) => (
     <button
       onClick={() => { if (disabled) return; onClick(); onClose(); }}
       disabled={disabled}
-      className={className}
+      className={`lm-icon-host ${className}`}
       style={{
         width: '100%', minHeight: 46, border: 'none', borderRadius: 10,
         background: 'transparent', textAlign: 'left', fontFamily: 'inherit',
@@ -235,7 +258,7 @@ export function MobileMoreSheet({
   );
 
   const divider = <div style={{ height: 1, background: 'var(--c-border)', margin: '8px 6px' }} />;
-  const hasActions = onExams || onUpload || onWorksheet || (showWorkspaceTools && onRandomizer && onReflection);
+  const hasActions = onExams || onUpload || (showWorkspaceTools && onRandomizer && onReflection);
 
   return createPortal(
     <div
@@ -249,7 +272,12 @@ export function MobileMoreSheet({
       }}
     >
       <div
-        className="lm-modal-surface"
+        ref={sheetRef}
+        id="lm-mobile-more-sheet"
+        className="lm-modal-surface lm-mobile-more-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="lm-mobile-more-title"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%', background: 'var(--c-surface)',
@@ -264,14 +292,14 @@ export function MobileMoreSheet({
         {/* Grabber */}
         <div style={{ width: 36, height: 4, borderRadius: 999, background: 'var(--c-border)', margin: '2px auto 10px' }} />
 
-        {onQuickAccess && row('Schnellzugriff & Dokumente', onQuickAccess, { icon: '▣' })}
+        <div className="lm-mobile-more-heading">
+          <h2 id="lm-mobile-more-title">Menü</h2>
+          <button type="button" onClick={onClose} aria-label="Menü schließen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg></button>
+        </div>
+        {onMaterials && row('Materialien und Fächer öffnen', onMaterials, { icon: navIcons.subjects })}
+        {onContacts && row('Kontakte', onContacts, { icon: <HeaderIcon name="contacts" /> })}
         {onExams && row('Termine', onExams, {
-          icon: (
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <rect x="1.5" y="3" width="13" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.4"/>
-              <path d="M1.5 6.5h13M5 1.5v3M11 1.5v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
-            </svg>
-          ),
+          icon: <HeaderIcon name="appointments" />,
         })}
         {onUpload && row(t('app.upload'), onUpload, {
           disabled: uploadDisabled,
@@ -281,32 +309,35 @@ export function MobileMoreSheet({
             </svg>
           ),
         })}
-        {onWorksheet && row('✦ Arbeitsblatt', onWorksheet)}
         {showWorkspaceTools && onRandomizer && onReflection && <WorkspaceToolsMenu onRandomizer={onRandomizer} onReflection={onReflection} onClassroomTimer={onClassroomTimer} onHangman={onHangman} onQrCode={onQrCode} onBrainstormingBoard={onBrainstormingBoard} onShortLink={onShortLink} onBugChecklist={onBugChecklist} onLogout={onLogout} onSelection={onClose} mobile />}
 
         {hasActions && divider}
 
         {showTeacherLinks && (
           <>
-            {row('Notion', () => window.open('https://www.notion.so/acabreraes/Q1-Apuntes-36d29f35ce65804bb227ea3b08dbfc0e?source=copy_link', '_blank', 'noopener,noreferrer'), {
-              icon: <span style={{ fontSize: 13, fontWeight: 700 }}>N</span>,
+            {row('Notion', () => openWebsite('https://www.notion.so/acabreraes/Q1-Apuntes-36d29f35ce65804bb227ea3b08dbfc0e?source=copy_link', 'Notion'), {
+              icon: <HeaderIcon name="notion" />,
             })}
-            {row('Miro', () => window.open('https://miro.com/app/board/uXjVHNOkJ6I=/?share_link_id=189842556230', '_blank', 'noopener,noreferrer'), {
-              icon: <span style={{ fontSize: 13, fontWeight: 700 }}>M</span>,
+            {row('Miro', () => openWebsite('https://miro.com/app/board/uXjVHNOkJ6I=/?share_link_id=189842556230', 'Miro'), {
+              icon: <HeaderIcon name="miro" />,
             })}
             {row('OneNote', () => { window.location.href = ONE_NOTE_APP_URL; }, {
-              icon: <span className="lm-onenote-glyph" aria-hidden="true">N</span>,
+              icon: <HeaderIcon name="onenote" />,
             })}
             {onIdoceo && row('iDoceo', onIdoceo, {
               className: 'lm-mobile-more-idoceo',
-              icon: <img src="/assets/idoceo-icon.png" className="lm-idoceo-glyph" alt="" aria-hidden="true" />,
+              icon: <HeaderIcon name="idoceo" />,
             })}
             {onUntis && row('WebUntis', onUntis, {
-              icon: <span className="lm-webuntis-glyph" aria-hidden="true">W</span>,
+              icon: <HeaderIcon name="webuntis" />,
             })}
             {divider}
           </>
         )}
+
+        {onLogineo && row('Logineo-Schulportal', onLogineo, { icon: <HeaderIcon name="logineo" /> })}
+        {onToggleAppRail && row(appRailVisible ? 'App-Leiste ausblenden' : 'App-Leiste einblenden', onToggleAppRail, { icon: navIcons.more })}
+        {onHideHeader && row('Kopfzeile ausblenden', onHideHeader, { icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 15 6-6 6 6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg> })}
 
         {/* Theme — Einstellungen, keine Navigation */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px' }}>
@@ -314,7 +345,7 @@ export function MobileMoreSheet({
             onClick={toggleTheme}
             aria-label={isDark ? t('app.theme_light') : t('app.theme_dark')}
             style={{
-              flex: 1, height: 38, border: '1px solid var(--c-border)', borderRadius: 9,
+              flex: 1, minHeight: 44, border: '1px solid var(--c-border)', borderRadius: 9,
               background: 'transparent', color: 'var(--c-text)', cursor: 'pointer',
               fontFamily: 'inherit', fontSize: 13, fontWeight: 500,
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
@@ -323,6 +354,26 @@ export function MobileMoreSheet({
             {isDark ? '☀️' : '🌙'} {isDark ? t('app.theme_light') : t('app.theme_dark')}
           </button>
         </div>
+
+        {cycleSmartboardMode && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px 8px' }}>
+            <button
+              type="button"
+              className="lm-smartboard-mode-control"
+              onClick={cycleSmartboardMode}
+              aria-label={`Smartboard-Modus: ${smartboardMode === 'auto' ? 'Automatisch' : smartboardActive ? 'Aktiv' : 'Aus'}. Modus wechseln`}
+              aria-pressed={smartboardActive}
+              style={{
+                flex: 1, minHeight: 46, border: '1px solid var(--c-border)', borderRadius: 9,
+                background: smartboardActive ? 'var(--c-active, var(--c-hover))' : 'transparent', color: 'var(--c-text)', cursor: 'pointer',
+                fontFamily: 'inherit', fontSize: 13, fontWeight: 650,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              }}
+            >
+              <HeaderIcon name="smartboard" /> Smartboard: {smartboardMode === 'auto' ? 'Automatisch' : smartboardActive ? 'Aktiv' : 'Aus'}
+            </button>
+          </div>
+        )}
 
         {divider}
 

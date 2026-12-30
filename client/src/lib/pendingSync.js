@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DEFAULT_RETRY_DELAYS = [250, 500, 1_000, 2_000, 4_000];
 
@@ -35,9 +35,10 @@ function clearPending(storage, key) {
  * newer local change.
  */
 export class PendingSyncQueue {
-  constructor({ storage = globalThis.localStorage, storageKey, load, save, confirm = () => true, isBackendEmpty, isValid = () => true, normalizeValue = (value) => value, isRetryableError = defaultRetryableError, createPending = (value) => ({ value }), shouldUsePending = () => true, getLoadedValue = (value) => value, readLegacy, clearLegacy, saveDelay = 0, retryDelays = DEFAULT_RETRY_DELAYS, refreshInterval = 0, schedule = (...args) => globalThis.setTimeout(...args), cancel = (timer) => globalThis.clearTimeout(timer), onlineTarget = globalThis.window, visibilityTarget = globalThis.document }) {
+  constructor({ storage = globalThis.localStorage, storageKey, initialValue, load, save, confirm = () => true, isBackendEmpty, isValid = () => true, normalizeValue = (value) => value, isRetryableError = defaultRetryableError, createPending = (value) => ({ value }), shouldUsePending = () => true, getLoadedValue = (value) => value, readLegacy, clearLegacy, saveDelay = 0, retryDelays = DEFAULT_RETRY_DELAYS, refreshInterval = 0, schedule = (...args) => globalThis.setTimeout(...args), cancel = (timer) => globalThis.clearTimeout(timer), onlineTarget = globalThis.window, visibilityTarget = globalThis.document }) {
     this.storage = storage;
     this.storageKey = storageKey;
+    this.initialValue = initialValue;
     this.load = load;
     this.save = save;
     this.confirm = confirm;
@@ -196,6 +197,18 @@ export class PendingSyncQueue {
     }
   }
 
+  async resetAndRefresh() {
+    if (this.timer !== null) this.cancel(this.timer);
+    this.timer = null;
+    this.value = this.initialValue;
+    this.status = 'saved';
+    this.errorKind = null;
+    this.hydrated = true;
+    this.notify();
+    try { return await this.refresh(); }
+    catch { return this.snapshot(); }
+  }
+
   set(value) {
     if (!this.hydrated) return;
     // Keep the active request as the single writer. New edits are versioned
@@ -330,5 +343,6 @@ export function usePendingSync(options) {
     };
   }, [options.storageKey, options.enabled]);
 
-  return [state.value, (value) => queueRef.current?.set(value), state, () => queueRef.current?.retryNow()];
+  const resetAndRefresh = useCallback(() => queueRef.current?.resetAndRefresh(), []);
+  return [state.value, (value) => queueRef.current?.set(value), state, () => queueRef.current?.retryNow(), resetAndRefresh];
 }

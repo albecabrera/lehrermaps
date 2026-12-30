@@ -12,3 +12,9 @@ server/edit-copies/*
 server/data/*.sqlite
 server/data/*.sqlite-shm
 server/data/*.sqlite-wal
+
+# Pupil contact sources and encrypted/private storage are never published.
+schueleradressen/*
+!schueleradressen/.htaccess
+private-contact-uploads/
+storage/private/

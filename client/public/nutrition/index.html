@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#133f35">
+  <title>Ernährungstagebuch · LehrerMaps</title>
+  <link rel="stylesheet" href="/nutrition/style.css">
+  <script type="module" src="/nutrition/app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <a href="/" class="back">← LehrerMaps</a>
+      <p class="eyebrow">ERNÄHRUNGSTAGEBUCH</p>
+      <h1>Was hast du heute gegessen?</h1>
+      <p>Produkte suchen, Menge wählen und Mahlzeiten schnell erfassen.</p>
+    </header>
+
+    <div class="layout">
+      <section class="card search-card" aria-labelledby="search-title">
+        <div class="section-heading"><h2 id="search-title">Suchen</h2><span class="badge">Kostenlos</span></div>
+        <form id="search-form" class="search-form">
+          <label for="query">Lebensmittel oder Getränk</label>
+          <div class="search-row"><input id="query" name="query" type="search" minlength="2" maxlength="80" placeholder="z. B. Haferflocken, Milch, Apfelsaft" autocomplete="off" required><button type="submit">Suchen</button></div>
+        </form>
+        <p class="hint">Produkte aus Deutschland. Suche per Knopfdruck statt bei jedem Tastendruck, um die freie Datenquelle zu schonen.</p>
+        <div id="search-status" role="status" aria-live="polite"></div>
+        <div id="results" class="results"></div>
+        <button id="more" class="secondary hidden" type="button">Weitere Produkte laden</button>
+        <details class="manual">
+          <summary>Produkt nicht gefunden? Manuell eintragen</summary>
+          <form id="manual-form">
+            <label>Name <input name="name" required maxlength="120" placeholder="z. B. selbst gekochte Suppe"></label>
+            <div class="nutrient-grid">
+              <label>kcal / 100 g oder ml <input name="kcal" type="number" min="0" max="900" step="0.1" required></label>
+              <label>Fett / 100 g oder ml <input name="fat" type="number" min="0" max="100" step="0.1"></label>
+              <label>Kohlenhydrate / 100 g oder ml <input name="carbs" type="number" min="0" max="100" step="0.1"></label>
+              <label>Eiweiß / 100 g oder ml <input name="protein" type="number" min="0" max="100" step="0.1"></label>
+            </div>
+            <button type="submit">Produkt übernehmen</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="card diary-card" aria-labelledby="diary-title">
+        <div class="section-heading"><h2 id="diary-title">Mein Tag</h2><label class="date-label" for="day">Datum <input id="day" type="date" required></label></div>
+        <div id="selected" class="selected hidden">
+          <h3 id="selected-name"></h3>
+          <p id="selected-values" class="muted"></p>
+          <form id="add-form" class="add-form">
+            <label>Menge <span class="quantity-row"><input id="amount" type="number" min="1" max="10000" step="0.1" value="100" required><select id="unit" aria-label="Einheit"><option value="g">g</option><option value="ml">ml</option></select></span></label>
+            <label>Mahlzeit <select id="meal"><option value="breakfast">Frühstück</option><option value="lunch">Mittagessen</option><option value="dinner">Abendessen</option><option value="snack">Snack</option></select></label>
+            <button type="submit">Zur Mahlzeit hinzufügen</button>
+          </form>
+        </div>
+        <div id="totals" class="totals" aria-live="polite"></div>
+        <div id="diary" class="diary"></div>
+      </section>
+    </div>
+    <footer>Produktdaten: <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>. Angaben können fehlen oder fehlerhaft sein; prüfe die Verpackung. Dein Tagebuch bleibt nur in diesem Browser und wird nicht zwischen Geräten synchronisiert.</footer>
+  </main>
+</body>
+</html>

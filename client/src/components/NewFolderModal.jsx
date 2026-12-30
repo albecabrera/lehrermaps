@@ -1,5 +1,6 @@
+import { ink } from '../lib/ink';
 import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { SUBJECTS } from '../constants/structure';
 import { useLang } from '../contexts/LangContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
@@ -76,9 +77,9 @@ export default function NewFolderModal({ open, onClose, onSave, subject, default
           </div>
           <div style={{ fontSize: 12, color: 'var(--c-text-2)', marginTop: 3 }}>
             {isSubfolder ? (
-              <>In <strong style={{ color: accent }}>📁 {parentFolder.name}</strong></>
+              <>In <strong style={{ color: ink(accent) }}>📁 {parentFolder.name}</strong></>
             ) : (
-              <>{t('modal.new_folder.in')} <strong style={{ color: accent }}>{t('subject.' + subject?.id) || subjectData?.name}</strong></>
+              <>{t('modal.new_folder.in')} <strong style={{ color: ink(accent) }}>{t('subject.' + subject?.id) || subjectData?.name}</strong></>
             )}
           </div>
         </div>

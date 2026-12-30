@@ -1,14 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
 import { login } from '../lib/api';
 import { useLang } from '../contexts/LangContext';
-import { useTheme } from '../contexts/ThemeContext';
 import BrandMark from '../components/BrandMark';
 
 const DEFAULT_AVATAR = '/teacher-avatar.jpg';
 
 export default function LoginPanel({ onLogin }) {
   const { t } = useLang();
-  const { isDark, toggle: toggleTheme } = useTheme();
 
   const [step, setStep] = useState('select');
   const [password, setPassword] = useState('');
@@ -75,16 +73,6 @@ export default function LoginPanel({ onLogin }) {
 
       <div className="lm-login-topbrand"><BrandMark size={36} /></div>
 
-      {/* Top-right controls */}
-      <div className="lm-login-controls">
-        <button onClick={toggleTheme} className="lm-icon-button" aria-label={isDark ? 'Helles Design aktivieren' : 'Dunkles Design aktivieren'}>
-          {isDark
-            ? <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="3" stroke="currentColor" strokeWidth="1.4"/><path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>
-            : <svg width="12" height="12" viewBox="0 0 13 13" fill="none"><path d="M11.5 8.5A5 5 0 0 1 4.5 1.5a5 5 0 1 0 7 7z" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>
-          }
-        </button>
-      </div>
-
       {step === 'select' ? (
         <div className="lm-login-content">
           <WelcomeBanner>
@@ -98,7 +86,7 @@ export default function LoginPanel({ onLogin }) {
               <RoleCard
                 label={t('login.teacher_role')}
                 desc={t('login.teacher_desc')}
-                accent="#E8472A"
+                accent="#FD5266"
                 onClick={() => setStep('teacher')}
                 avatar={
                   <TeacherAvatar
@@ -229,6 +217,7 @@ function RoleCard({ label, desc, accent, onClick, avatar, loading = false }) {
   const [hovered, setHovered] = useState(false);
   return (
     <button
+      className="lm-login-role-card"
       onClick={onClick}
       disabled={loading}
       onMouseEnter={() => setHovered(true)}
@@ -249,15 +238,15 @@ function RoleCard({ label, desc, accent, onClick, avatar, loading = false }) {
       }}
     >
       {avatar}
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-text)', marginBottom: 3 }}>
+      <div className="lm-login-role-copy" style={{ textAlign: 'center' }}>
+        <div className="lm-login-role-title" style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-text)', marginBottom: 3 }}>
           {label}
         </div>
-        <div style={{ fontSize: 11, color: 'var(--c-text-3)', lineHeight: 1.4 }}>
+        <div className="lm-login-role-description" style={{ fontSize: 11, color: 'var(--c-text-3)', lineHeight: 1.4 }}>
           {desc}
         </div>
       </div>
-      <div style={{
+      <div className="lm-login-role-action" style={{
         height: 28, padding: '0 18px', borderRadius: 8,
         background: hovered && !loading ? accent : `${accent}14`,
         color: hovered && !loading ? '#fff' : accent,
@@ -280,7 +269,7 @@ function RoleCard({ label, desc, accent, onClick, avatar, loading = false }) {
 /* ── Teacher avatar (uploadable) ─────────────────────────── */
 function TeacherAvatar({ avatar, onChange, fileRef, hovered, setHovered, size = 72, changeLabel, interactive = true }) {
   return (
-    <div style={{ position: 'relative', display: 'inline-block' }}>
+    <div className="lm-teacher-avatar" style={{ position: 'relative', display: 'inline-block' }}>
       {interactive && (
         <input
           ref={fileRef}
@@ -290,7 +279,7 @@ function TeacherAvatar({ avatar, onChange, fileRef, hovered, setHovered, size = 
           onChange={onChange}
         />
       )}
-      <div
+      <div className="lm-teacher-avatar-frame"
         onClick={interactive ? (e) => { e.stopPropagation(); fileRef.current?.click(); } : undefined}
         onMouseEnter={interactive ? () => setHovered(true) : undefined}
         onMouseLeave={interactive ? () => setHovered(false) : undefined}

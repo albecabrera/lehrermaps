@@ -20,7 +20,8 @@ cp env.txt .env      # dann .env editieren — echte Werte:
 ```
 `.env` — MUSS gesetzt/geändert sein:
 - `JWT_SECRET` (≥32 zufällige Zeichen)
-- `APP_PASSWORD` (teacher workspace)
+- `APP_PASSWORD` (initial teacher password; required only until the first in-app password change)
+- `APP_PUBLIC_URL=https://lehrermaps.albertocabrera.de/` (optional trusted recovery-link URL)
 - `SQLITE_PATH=./data/lehrermaps.sqlite` (opcional), `PORT=3001`
 - `BIND_HOST=127.0.0.1` for a host reverse proxy (`0.0.0.0` only inside an isolated container network)
 - `ALLOWED_ORIGIN=https://DEIN-DOMAIN.de`
@@ -88,24 +89,25 @@ SW (stale-while-revalidate, `skipWaiting`/`clients.claim`) übernimmt automatisc
 
 ### `scripts/deploy-static.sh` verifizieren
 
-Das Deployment-Skript verlangt zusätzlich zu `curl` **Node.js** und die nur für
-den Deployment-Prozess gesetzte Umgebungsvariable
-`LEHRERMAPS_DEPLOY_PASSWORD`. Sie enthält denselben Wert wie `APP_PASSWORD` in
-`server/.env`, darf nicht eingecheckt werden und wird weder ausgegeben noch
-protokolliert:
+Das Deployment-Skript benötigt `curl`, Node.js 22.5+ mit SQLite, das konfigurierte
+`JWT_SECRET` und die vorhandene SQLite-Datenbank. Ein Deployment-Passwort ist
+nicht mehr erforderlich:
 
 ```bash
-export LEHRERMAPS_DEPLOY_PASSWORD='the APP_PASSWORD value from server/.env'
 bash scripts/deploy-static.sh
-unset LEHRERMAPS_DEPLOY_PASSWORD
 ```
 
-Nach dem statischen Sync startet das Skript `lehrermaps`, prüft den aktiven
-Service und `/api/health`, meldet sich dann nur für einen **lesenden** `GET
-/api/randomizer` an und erwartet `200`. Ein anonymer `401` kann die Route nicht
-nachweisen: die API-weite Auth-Middleware antwortet auch für unbekannte private
-Routen mit `401`. Der Smoke-Check schreibt keine Randomizer-Daten und führt
-keinen `PUT` aus.
+Nach dem statischen Sync startet das Skript den geprüften Node-Prozess neu und
+prüft `/api/health`. Für den lesenden `GET /api/randomizer` erzeugt es lokal ein
+120 Sekunden gültiges JWT mit der aktuellen Auth-Version aus der ausschließlich
+lesend geöffneten Datenbank. Der Token wird nur über stdin an `curl` übertragen,
+nicht ausgegeben und nicht als Kommandoargument übergeben. Erwartet werden
+angemeldet `200` und anonym `401`; kein `PUT` und keine Passwortänderung erfolgen.
+Das alte `APP_PASSWORD` wird nach einer Passwortänderung auch für Deployments
+nicht als Anmelde-Fallback verwendet.
+
+Passwortänderung, einmalige Wiederherstellungsfreigabe und wichtige
+Rollback-Grenzen: [Password recovery](docs/password-recovery.md).
 
 ## Häufige Stolpersteine
 - **Kein Install-Prompt / SW fehlt** → Seite läuft über `http` statt `https`

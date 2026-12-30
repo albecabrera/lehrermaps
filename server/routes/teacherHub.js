@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import pool from '../db.js';
 import auth, { teacherOnly } from '../middleware/auth.js';
 import { safeFileName, validateFileContent } from '../lib/fileValidation.js';
+import { validateVaultInput } from '../lib/vault.js';
 
 const router = Router();
 router.use(auth, teacherOnly);
@@ -64,6 +65,38 @@ router.post('/contacts/:id/used', async (req, res) => {
 router.delete('/contacts/:id', async (req, res) => {
   if (!validId(req.params.id)) return fail(res, 'Ungültige ID');
   const [result] = await pool.execute('DELETE FROM hub_contacts WHERE id = ? AND user_id = ?', [Number(req.params.id), userId(req)]);
+  res.status(result.affectedRows ? 204 : 404).end();
+});
+
+// The client sends ciphertext only. This route intentionally has no password,
+// PIN, or plaintext value field and returns encrypted metadata only.
+router.get('/vault', async (req, res) => {
+  try {
+    const [rows] = await pool.execute('SELECT id, title, ciphertext, iv, salt, kdf_iterations, created_at, updated_at FROM hub_vault_items WHERE user_id = ? ORDER BY updated_at DESC, id DESC', [userId(req)]);
+    res.set('Cache-Control', 'private, no-store').json(rows);
+  } catch { fail(res, 'Tresor konnte nicht geladen werden', 500); }
+});
+router.post('/vault', async (req, res) => {
+  try {
+    const value = validateVaultInput(req.body);
+    const [created] = await pool.execute('INSERT INTO hub_vault_items (user_id, title, ciphertext, iv, salt, kdf_iterations) VALUES (?, ?, ?, ?, ?, ?)', [userId(req), value.title, value.ciphertext, value.iv, value.salt, value.kdf_iterations]);
+    const [rows] = await pool.execute('SELECT id, title, ciphertext, iv, salt, kdf_iterations, created_at, updated_at FROM hub_vault_items WHERE id = ? AND user_id = ?', [created.insertId, userId(req)]);
+    res.status(201).json(rows[0]);
+  } catch (error) { fail(res, error.message); }
+});
+router.put('/vault/:id', async (req, res) => {
+  if (!validId(req.params.id)) return fail(res, 'Ungültige ID');
+  try {
+    const value = validateVaultInput(req.body);
+    const [result] = await pool.execute('UPDATE hub_vault_items SET title = ?, ciphertext = ?, iv = ?, salt = ?, kdf_iterations = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?', [value.title, value.ciphertext, value.iv, value.salt, value.kdf_iterations, Number(req.params.id), userId(req)]);
+    if (!result.affectedRows) return fail(res, 'Tresoreintrag nicht gefunden', 404);
+    const [rows] = await pool.execute('SELECT id, title, ciphertext, iv, salt, kdf_iterations, created_at, updated_at FROM hub_vault_items WHERE id = ? AND user_id = ?', [Number(req.params.id), userId(req)]);
+    res.json(rows[0]);
+  } catch (error) { fail(res, error.message); }
+});
+router.delete('/vault/:id', async (req, res) => {
+  if (!validId(req.params.id)) return fail(res, 'Ungültige ID');
+  const [result] = await pool.execute('DELETE FROM hub_vault_items WHERE id = ? AND user_id = ?', [Number(req.params.id), userId(req)]);
   res.status(result.affectedRows ? 204 : 404).end();
 });
 

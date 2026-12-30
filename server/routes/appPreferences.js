@@ -7,6 +7,60 @@ router.use(auth);
 
 const userIdFor = (req) => Number(req.user?.id) || 1;
 
+// Placement is independent of immutable app additions and deletion tombstones.
+router.get('/sidebar-app-placements', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const [rows] = await pool.execute('SELECT app_key, section FROM sidebar_app_placements WHERE user_id = ?', [userIdFor(req)]);
+    res.json({ placements: Object.fromEntries(rows.map(row => [row.app_key, row.section])) });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+router.put('/sidebar-app-placements/:appKey', teacherOnly, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { appKey } = req.params;
+  const section = req.body?.section;
+  if (!/^(?:custom:)?[a-zA-Z0-9_-]{1,80}$/.test(appKey) || !['schule', 'mathematik', 'informatik', 'spanisch', 'sport'].includes(section)) return res.status(400).json({ error: 'Valid app key and section required' });
+  try {
+    await pool.execute('INSERT INTO sidebar_app_placements (user_id, app_key, section) VALUES (?, ?, ?) ON CONFLICT(user_id, app_key) DO UPDATE SET section = excluded.section', [userIdFor(req), appKey, section]);
+    res.json({ ok: true });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+router.get('/sidebar-apps', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const [apps] = await pool.execute('SELECT id, name, url FROM sidebar_apps WHERE user_id = ? AND deleted = 0 ORDER BY rowid', [userIdFor(req)]);
+    res.json({ apps });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+const validAppId = (id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id);
+
+router.put('/sidebar-apps/:id', teacherOnly, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  let url;
+  try { url = new URL(req.body?.url); } catch { /* Validate below. */ }
+  if (!validAppId(req.params.id) || !name || name.length > 120 || !url || url.protocol !== 'https:' || url.href.length > 2048 || url.username || url.password) {
+    return res.status(400).json({ error: 'Valid id, name and HTTPS URL required' });
+  }
+  try {
+    // Additions are immutable and idempotent. A stale offline device must never
+    // overwrite another app or resurrect an ID that was explicitly removed.
+    await pool.execute('INSERT INTO sidebar_apps (user_id, id, name, url) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, id) DO NOTHING', [userIdFor(req), req.params.id, name, url.href]);
+    res.json({ ok: true });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
+router.delete('/sidebar-apps/:id', teacherOnly, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!validAppId(req.params.id)) return res.status(400).json({ error: 'Valid id required' });
+  try {
+    await pool.execute('INSERT INTO sidebar_apps (user_id, id, deleted) VALUES (?, ?, 1) ON CONFLICT(user_id, id) DO UPDATE SET deleted = 1, name = \'\', url = \'\'', [userIdFor(req), req.params.id]);
+    res.json({ ok: true });
+  } catch (error) { res.status(500).json({ error: error.message }); }
+});
+
 router.get('/app-rail', async (req, res) => {
   try {
     const [rows] = await pool.execute(

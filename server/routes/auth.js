@@ -1,7 +1,9 @@
 import { Router } from 'express';
-import jwt from 'jsonwebtoken';
+import teacherAuth from '../lib/teacherAuth.js';
+import authMiddleware from '../middleware/auth.js';
 
 const router = Router();
+router.use((req, res, next) => { if (req.path === '/login' || req.path === '/auth/password') res.set('Cache-Control', 'no-store'); next(); });
 
 const attempts = new Map();
 const WINDOW_MS = 15 * 60 * 1000;
@@ -9,6 +11,8 @@ const MAX_ATTEMPTS = 10;
 function loginLimit(req, res, next) {
   const key = `${req.ip}:${req.path}`;
   const now = Date.now();
+  for (const [oldKey, item] of attempts) if (now - item.started >= WINDOW_MS) attempts.delete(oldKey);
+  if (attempts.size > 10000) return res.status(429).json({ error: 'Bitte später erneut versuchen.' });
   const item = attempts.get(key);
   if (item && now - item.started < WINDOW_MS && item.count >= MAX_ATTEMPTS) {
     res.set('Retry-After', String(Math.ceil((WINDOW_MS - (now - item.started)) / 1000)));
@@ -23,15 +27,15 @@ function failedLogin(req) {
 }
 function successfulLogin(req) { attempts.delete(req.loginAttemptKey); }
 
-router.post('/login', loginLimit, (req, res) => {
-  const { password } = req.body;
-  const expected = process.env.APP_PASSWORD || 'lehrer';
-  const secret = process.env.JWT_SECRET || 'dev_secret';
-  if (password !== expected) { failedLogin(req); return res.status(401).json({ error: 'Falsches Passwort' }); }
-  const token = jwt.sign({ role: 'lehrer' }, secret, { expiresIn: '30d' });
-  successfulLogin(req);
-  res.json({ token });
+router.post('/login', loginLimit, async (req, res) => {
+  try {
+    const token = await teacherAuth.login(req.body?.password);
+    if (!token) { failedLogin(req); return res.status(401).json({ error: 'Falsches Passwort' }); }
+    successfulLogin(req); res.json({ token });
+  } catch (error) { res.status(error.status || 500).json({ error: error.status ? error.message : 'Anmeldung fehlgeschlagen.' }); }
 });
-
-
+router.post('/auth/password', authMiddleware, loginLimit, async (req, res) => {
+  try { const token = await teacherAuth.change(req.user, req.body); successfulLogin(req); res.json({ token }); }
+  catch (error) { failedLogin(req); res.status(error.status || 500).json({ error: error.status ? error.message : 'Passwortänderung fehlgeschlagen.' }); }
+});
 export default router;

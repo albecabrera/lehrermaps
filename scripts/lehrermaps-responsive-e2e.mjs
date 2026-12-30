@@ -13,6 +13,8 @@ const viewports = [
   { name: 'iPad mini portrait', width: 768, height: 1024, deviceScaleFactor: 2, touch: true, mobileUi: false },
   { name: 'iPad Pro 13 M5 portrait', width: 1032, height: 1376, deviceScaleFactor: 2, touch: true, mobileUi: false },
   { name: 'iPad Pro 13 M5 landscape', width: 1376, height: 1032, deviceScaleFactor: 2, touch: true, mobileUi: false },
+  { name: 'Smartboard HD', width: 1280, height: 720, deviceScaleFactor: 1, touch: true, mobileUi: false, smartboard: true },
+  { name: 'Smartboard Full HD', width: 1920, height: 1080, deviceScaleFactor: 1, touch: true, mobileUi: false, smartboard: true },
   { name: 'MacBook Pro 16 M1', width: 1728, height: 1117, deviceScaleFactor: 2, touch: false, mobileUi: false },
 ];
 
@@ -58,9 +60,27 @@ async function measureLayout(page, viewport) {
   const clipped = state.visible.filter((item) => (item.position === 'fixed' || item.label === undefined) && (item.right > state.innerWidth + 2 || item.bottom > state.innerHeight + 2));
   assert(!clipped.length, `clipped control/dialog: ${JSON.stringify(clipped.slice(0, 3))}`);
   if (viewport.touch) {
-    const small = state.visible.filter((item) => item.inNav && (item.width < 44 || item.height < 44));
-    assert(!small.length, `touch target below 44px: ${JSON.stringify(small.slice(0, 3))}`);
+    const minimum = await page.evaluate(() => document.documentElement.dataset.smartboard === 'true' ? 56 : 44);
+    const small = state.visible.filter((item) => item.inNav && (item.width < minimum || item.height < minimum));
+    assert(!small.length, `touch target below ${minimum}px: ${JSON.stringify(small.slice(0, 3))}`);
   }
+}
+
+async function assertLoginSelectionLayout(page, viewport) {
+  const state = await page.evaluate(() => {
+    const logo = document.querySelector('.lm-esg-backdrop--login')?.getBoundingClientRect();
+    const avatar = document.querySelector('.lm-welcome-login .lm-teacher-avatar-frame')?.getBoundingClientRect();
+    return {
+      innerWidth: window.innerWidth,
+      scrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      logo: logo && { left: logo.left, right: logo.right, width: logo.width },
+      avatar: avatar && { width: avatar.width, height: avatar.height },
+    };
+  });
+  assert(state.scrollWidth <= state.innerWidth + 2, `${viewport.name} login has horizontal overflow ${state.scrollWidth}px > ${state.innerWidth}px`);
+  assert(state.logo && state.logo.left >= -4 && state.logo.right <= state.innerWidth + 4, `${viewport.name} school logo exceeds the viewport: ${JSON.stringify(state.logo)}`);
+  const minimumAvatar = viewport.width <= 420 ? 108 : viewport.width <= 860 ? 112 : 140;
+  assert(state.avatar && state.avatar.width >= minimumAvatar && state.avatar.height >= minimumAvatar, `${viewport.name} teacher photo is too small: ${JSON.stringify(state.avatar)}`);
 }
 
 async function login(page) {
@@ -75,9 +95,9 @@ async function login(page) {
   const welcome = page.locator('.lm-login-welcome');
   await welcome.waitFor({ state: 'visible' });
   const startedAt = Date.now();
-  await welcome.waitFor({ state: 'hidden', timeout: 3000 });
+  await welcome.waitFor({ state: 'hidden', timeout: 8000 });
   const elapsed = Date.now() - startedAt;
-  assert(elapsed >= 1800 && elapsed <= 2700, `welcome must auto-close at about 2 seconds (received ${elapsed}ms)`);
+  assert(elapsed >= 5200 && elapsed <= 7500, `welcome must auto-close within the 5–7 second experience window plus browser scheduling tolerance (received ${elapsed}ms)`);
   await page.waitForTimeout(700);
   assert(!(await page.locator('body').innerText()).includes('Falsches Passwort'), 'teacher login failed');
 }
@@ -85,10 +105,10 @@ async function login(page) {
 async function exerciseWorkspaceVisibilityShortcut(page) {
   for (const shortcut of ['Meta+s', 'Control+s']) {
     await page.keyboard.press(shortcut);
-    assert(!(await page.locator('.lm-desktop-app-rail').isVisible().catch(() => false)), `${shortcut} must hide the app rail`);
+    assert(!(await page.locator('.lm-focus-rail').isVisible().catch(() => false)), `${shortcut} must hide the app rail`);
     assert(!(await page.locator('.lm-tabbar').isVisible().catch(() => false)), `${shortcut} must hide the header`);
     await page.keyboard.press(shortcut);
-    assert(await page.locator('.lm-desktop-app-rail').isVisible(), `${shortcut} must restore the app rail`);
+    assert(await page.locator('.lm-focus-rail').isVisible(), `${shortcut} must restore the app rail`);
     assert(await page.locator('.lm-tabbar').isVisible(), `${shortcut} must restore the header`);
   }
 }
@@ -103,13 +123,18 @@ async function exerciseHomeDrawer(page) {
     await page.waitForTimeout(100);
   }
   const menu = page.getByRole('button', { name: /Materialien und Fächer öffnen|Sidebar ausklappen|Seitenleiste öffnen/i }).first();
+  // The phone materials action lives in the shared menu sheet.
+  if (await page.getByRole('button', { name: 'Menü öffnen', exact: true }).count()) await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
   assert(await menu.count() === 1, 'Home drawer trigger is unavailable');
+  await page.keyboard.press('Escape');
 
+  if (await page.getByRole('button', { name: 'Menü öffnen', exact: true }).count()) await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
   await menu.click();
   await page.locator('.lm-drawer').waitFor({ state: 'visible' });
   await page.mouse.click(page.viewportSize().width - 4, page.viewportSize().height / 2);
   await page.locator('.lm-drawer').waitFor({ state: 'hidden' });
 
+  if (await page.getByRole('button', { name: 'Menü öffnen', exact: true }).count()) await page.getByRole('button', { name: 'Menü öffnen', exact: true }).click();
   await menu.click();
   await page.locator('.lm-drawer').waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
@@ -145,10 +170,10 @@ async function exerciseOneNote(page, viewport) {
 }
 
 async function exerciseExternalAppRail(page, viewport) {
-  const rail = page.locator('.lm-desktop-app-rail');
+  const rail = page.locator(viewport.width <= 600 ? '.lm-focus-rail' : '.lm-desktop-app-rail');
   if (viewport.width <= 600) {
     assert(await rail.isVisible(), 'compact external app rail is unavailable on phones');
-    assert(await rail.locator('a.lm-desktop-app-rail-launcher').count() >= 18, 'phone app rail is missing launchers');
+    assert(await rail.locator('.lm-focus-compact button').count() >= 4, 'phone app rail is missing section launchers');
     return;
   }
 
@@ -191,7 +216,7 @@ async function exerciseResizableAppRail(page, viewport) {
   const savedWidth = await page.evaluate(() => Number(localStorage.getItem('lm-external-app-rail-width')));
   assert(savedWidth >= startWidth + 40, `app rail width was not saved (received ${savedWidth}px)`);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await rail.waitFor({ state: 'visible' });
+  await rail.waitFor({ state: 'visible', timeout: 7000 });
   const restoredWidth = (await rail.boundingBox()).width;
   assert(Math.abs(restoredWidth - savedWidth) <= 2, `app rail width did not persist after reload (${savedWidth}px saved, ${restoredWidth}px restored)`);
 }
@@ -202,6 +227,38 @@ async function exerciseTabletWorkspace(page, viewport) {
   assert(await page.locator('.lm-mobile-header-apps').count() === 0, 'tablet must not render the compact mobile header');
   const label = page.locator('.lm-desktop-app-rail-launcher .lm-app-rail-touch-name').first();
   assert(await label.isVisible(), 'touch tablet app names must remain visible without hover');
+}
+
+async function exerciseSmartboardMode(page, viewport) {
+  if (!viewport.smartboard) return;
+  assert(await page.evaluate(() => document.documentElement.dataset.smartboard === 'true'), 'coarse pointer must activate automatic smartboard mode');
+  assert(await page.evaluate(() => localStorage.getItem('lm_smartboard_mode') === 'auto'), 'automatic smartboard preference must be persisted');
+
+  const tools = page.getByRole('button', { name: 'Tools' }).first();
+  await tools.click();
+  const modeControl = page.getByRole('menuitem', { name: /Smartboard-Modus:/ });
+  assert((await modeControl.getAttribute('aria-label')).includes('Automatisch'), 'desktop tools must expose automatic smartboard state');
+  await modeControl.click();
+  assert(await page.evaluate(() => localStorage.getItem('lm_smartboard_mode') === 'on'), 'manual smartboard on mode must persist');
+  assert(await page.evaluate(() => document.documentElement.dataset.smartboard === 'true'), 'manual on mode must remain active');
+
+  await tools.click();
+  await page.getByRole('menuitem', { name: /Smartboard-Modus:/ }).click();
+  assert(await page.evaluate(() => localStorage.getItem('lm_smartboard_mode') === 'off'), 'manual smartboard off mode must persist');
+  assert(await page.evaluate(() => document.documentElement.dataset.smartboard !== 'true'), 'manual off mode must override touch detection');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.lm-app-shell').waitFor({ state: 'visible', timeout: 7000 });
+  assert(await page.evaluate(() => localStorage.getItem('lm_smartboard_mode') === 'off' && document.documentElement.dataset.smartboard !== 'true'), 'manual off mode must survive reload');
+
+  await page.evaluate(() => localStorage.setItem('lm_smartboard_mode', 'auto'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.lm-app-shell').waitFor({ state: 'visible', timeout: 7000 });
+  assert(await page.evaluate(() => document.documentElement.dataset.smartboard === 'true'), 'restored auto mode must reactivate on touch hardware');
+  const undersized = await page.locator('.lm-tabbar button:visible, .lm-tabbar a:visible').evaluateAll((elements) => elements
+    .map((element) => ({ label: element.getAttribute('aria-label') || element.textContent.trim(), rect: element.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.width < 56 || rect.height < 56)
+    .map(({ label, rect }) => ({ label, width: rect.width, height: rect.height })));
+  assert(!undersized.length, `smartboard header target below 56px: ${JSON.stringify(undersized.slice(0, 3))}`);
 }
 
 async function run() {
@@ -226,7 +283,13 @@ async function run() {
         page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
         page.on('pageerror', (error) => consoleErrors.push(error.message));
         try {
+          await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+          await assertLoginSelectionLayout(page, viewport);
           await login(page);
+          if (viewport.mobileUi) {
+            assert(!(await page.locator('.lm-focus-rail').isVisible().catch(() => false)), 'phone app rail must start hidden');
+            assert(await page.locator('.lm-phone-header-utilities button:visible').count() === 1, 'phone header must have one menu action');
+          }
           await exerciseWorkspaceVisibilityShortcut(page);
           await measureLayout(page, viewport);
           if (viewport.mobileUi && role === 'teacher') await exerciseHomeDrawer(page);
@@ -235,6 +298,7 @@ async function run() {
           await exerciseExternalAppRail(page, viewport);
           await exerciseResizableAppRail(page, viewport);
           await exerciseTabletWorkspace(page, viewport);
+          await exerciseSmartboardMode(page, viewport);
           await measureLayout(page, viewport);
           assert(!consoleErrors.length, `console errors: ${consoleErrors.join('; ')}`);
           pass(`${viewport.name} · ${role}`, 'login, layout, interaction, console');

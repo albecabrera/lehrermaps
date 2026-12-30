@@ -1,0 +1,29 @@
+# Klausurplan manual upload
+Add upload to the currently published design, without replacing it with the newer workspace.
+Status: implemented and published; native review unavailable. Delivery: targeted static publication authorized; no database changes or watcher restart.
+
+## Specs
+S1. "ich möchte nun Dokumente manuell hinzufügen. Mach es möglich, ohne das Design kaputt geht"
+S2. "Dateien im Klausurplan hochladen"
+S3. "Ja, nur den Upload gezielt ergänzen"
+
+## Tasks
+T1 [S1-S2] done | inline: reproduce missing upload and prove the published-source baseline | commit: 4d75aca
+T2 [S1-S2] done | inline: minimal source overlay, isolated upload and design regression checks | commit: 4d75aca
+T3 [S1-S3] done | inline + independent verifier: back up and publish checked static assets, retain old files | commit: 5a18a30
+
+## Log
+L1. User: "ich möchte nun Dokumente manuell hinzufügen. Mach es möglich, ohne das Design kaputt geht"
+L2. User selected "Dateien im Klausurplan hochladen" and then "Ja, nur den Upload gezielt ergänzen". Publication is authorized after backup and verification, without database changes or resuming the paused watcher.
+L3. Root index.html loads index-DZwQ1FBX.js / App-Bciac_9-.js. That App's Wc component has four quarter placeholders and no upload button. Source at fe3d9ab contains the same old workspace; current source and client/dist are newer and must not replace the visible design wholesale.
+L4. Watcher PID 1343479 remains explicitly paused after prior rollback. Current tracked worktree initially matches 4302609. Untracked assets and unrelated files must remain intact.
+L5. Engram is unavailable: installed binary predates required instance-id support. No memory mirror confirmed. Forecast: roughly 300-400 authored lines, one coherent upload work unit; generated assets excluded. Risk: item 5 (static publication). No push or PR authorized.
+L6. Isolated baseline build succeeded from fe3d9ab with the same published entry/bundle names. Initial byte-comparison check failed before UI tests because assets/icons is a directory; corrected comparison now selects regular files. Corrected comparison passed: baseline entry and 18 shared files reproduce published bytes exactly. Baseline browser design check passed. RED observed: missing upload button in the original UI (expected locator timeout, exit 1).
+L7. Worker fixed duplicate canonical filenames after observed RED (8 cards instead of 9); GREEN verifies all uploaded IDs remain visible across reload. Tests disable animations only inside the harness to stabilize comparisons. Final parent-owned build/UI checks passed, including widths 390/768/1440 in light/dark, all 13 existing preview/upload tests, and shell syntax. Candidate: /tmp/gpF0p0vi/lehrermaps-upload-build-hbsaU3/client/dist. Independent verifier confirmed source correction; its artifact check was unavailable because worker-local temp paths were not shared. Parent rebuilt and tested the final artifact successfully.
+L8. Native ASSESS classified risk high (item 5), native assessment unavailable for untracked scope. INSPECT with exact intended paths stopped with managed_assets_outdated: horizon terminal, step 1, kind stop, reason_code managed_assets_outdated, description managed assets outdated. Offered continuation is provider sync --agent pi; not executed because separate managed-asset maintenance is outside this feature. No native approval claimed. Functional checks and independent source review passed; publication follows explicit user authorization, not native review authority.
+L9. Local commit 4d75aca unexpectedly triggered .githooks/pre-commit (ordinary build staged client/dist) and .githooks/post-commit (static deploy, backend restart, attempted push). Push failed for unavailable HTTPS credentials; no successful push. Hook behavior violated targeted-publication/no-restart scope. No hooks will be run again for corrective bookkeeping; hook files/config remain unchanged. Task-caused client/dist changes were restored to exact 4302609, including index entries. Paused watcher stayed stopped. Backend restart is not reversible as an event and is disclosed.
+L10. Parent artifact publication copied only verified new assets and atomically replaced root index.html; all older assets retained. Backup: /tmp/gpF0p0vi/lehrermaps-upload-publication-backup-yujkb0op (original-design-index.html, hook-generated index files, publication.json). Initial cleanup comparison failed because original bundles had become untracked after hook renames; corrected by restoring the exact client/dist index+worktree scope. Initial loopback HTTPS check failed due TLS wrong-version-number; the wrapper lacked set -e and printed a false PASS, which is explicitly rejected. Actual public-domain HTTPS verification passed: public entry and initial JavaScript/CSS bytes match the verified candidate. Upload persistence/auth were verified only against mocked/isolated APIs, not by creating production records.
+L11. Publication/correction commit: 5a18a30. Per-command hook suppression avoided repeating the inspected auto-build/deploy/push hooks; no repository hook configuration or hook files changed. The final work-unit range 4302609..5a18a30 contains only 13 intended paths, client/dist equals 4302609, native ASSESS reports high risk / reviewDue high_risk / explicit outcome unavailable, 378 changed lines. Source commit: 4d75aca. No feature push or PR authorized; historical branch backlog is outside this unit.
+L12. Native continuation (not executed while managed_assets_outdated remains unresolved): `gentle-ai review status --cwd=/var/www/vhosts/lehrermaps.albertocabrera.de/httpdocs --contract=gentle-ai.review-integration/v2 --next-transition=true --base-ref=4302609d28222fd53cc0e99580ab9f692914880c --committed-only=true`. Native review remains unavailable, no approval or authority burn claimed. Memory mirror unavailable as recorded above.
+
+

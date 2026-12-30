@@ -34,6 +34,10 @@ export function normalizeReflectionMetadata(metadata = {}) {
   };
 }
 
+export function canAutosaveReflectionMetadata({ ready, hasBoard, readOnly, dirty }) {
+  return Boolean(ready && hasBoard && !readOnly && dirty);
+}
+
 export function normalizeReflectionItem(item) {
   // Older boards may still contain the retired "unklar" category. Keep those
   // contributions visible by folding them into the reflection's discard column.

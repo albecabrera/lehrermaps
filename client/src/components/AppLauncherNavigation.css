@@ -1,0 +1,67 @@
+/* Scoped launcher navigation: never restyle the document tree or workspace. */
+.lm-focus-rail { width: var(--focus-rail-width); min-width: var(--focus-rail-width); height: 100%; min-height: 0; flex-shrink: 0; position: relative; background: var(--c-surface); border-right: 1px solid var(--c-border); }
+.lm-focus-desktop { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 12px 9px; }
+.lm-focus-cards { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lm-focus-card { border: 1px solid var(--c-border); border-radius: 13px; background: var(--c-surface); overflow: hidden; flex-shrink: 0; }
+.lm-focus-card.is-open { border-color: color-mix(in srgb, var(--section-accent) 40%, var(--c-border)); background: color-mix(in srgb, var(--section-accent) 4%, var(--c-surface)); box-shadow: 0 3px 12px color-mix(in srgb, var(--section-accent) 6%, transparent); }
+.lm-focus-heading { font: inherit; margin: 0; }
+.lm-focus-heading > button { width: 100%; min-height: 62px; padding: 7px 10px 7px 8px; display: flex; align-items: center; gap: 11px; background: transparent; border: 0; color: var(--c-text); font: 750 13px/1.2 'DM Sans', sans-serif; text-align: left; cursor: grab; }
+.lm-focus-heading > button:active { cursor: grabbing; }
+.lm-focus-card.is-section-dragging { opacity: .5; }
+.lm-focus-section-icon { color: var(--section-accent); width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--section-accent) 22%, transparent); border-radius: 14px; background: radial-gradient(circle at 32% 18%, color-mix(in srgb, var(--section-accent) 7%, var(--c-surface)), color-mix(in srgb, var(--section-accent) 24%, var(--c-surface))); box-shadow: inset 0 1px rgba(255,255,255,.55), 0 4px 10px color-mix(in srgb, var(--section-accent) 18%, transparent); flex-shrink: 0; }
+[data-theme='dark'] .lm-focus-section-icon { box-shadow: inset 0 1px rgba(255,255,255,.12), 0 4px 10px rgba(0,0,0,.3); }
+.lm-section-model { display: block; width: 44px; height: 44px; pointer-events: none; }
+.lm-section-model img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.lm-focus-cards.is-live .lm-section-model img { visibility: hidden; }
+.lm-section-stage { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; }
+.lm-focus-chevron { margin-left: auto; color: var(--c-text-3); font: 20px/1 sans-serif; }
+.lm-focus-panel { padding: 0 5px 6px; }
+.lm-focus-panel[hidden] { display: none; }
+.lm-focus-app-row { display: flex; min-width: 0; align-items: center; border-radius: 8px; }
+.lm-focus-app-row:hover { background: var(--c-hover); }
+.lm-focus-launcher { min-width: 0; min-height: 44px; flex: 1; display: flex; align-items: center; gap: 8px; padding: 6px 5px; border: 0; background: transparent; color: var(--c-text-2); font: 600 11px/1.25 'DM Sans', sans-serif; text-align: left; text-decoration: none; cursor: pointer; border-radius: 8px; }
+.lm-focus-app-icon { flex-shrink: 0; }
+.lm-focus-app-name { min-width: 0; overflow-wrap: anywhere; }
+.lm-focus-options { align-self: stretch; min-width: 28px; min-height: 44px; border: 0; background: transparent; color: var(--c-text-3); font: 700 18px/1 sans-serif; cursor: pointer; border-radius: 7px; }
+.lm-focus-app-options { margin: 2px 3px 8px; padding: 8px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-bg); color: var(--c-text-2); font-size: 11px; }
+.lm-focus-app-options label { display: flex; flex-direction: column; gap: 4px; }
+.lm-focus-app-options select { width: 100%; min-height: 44px; border: 1px solid var(--c-border); border-radius: 6px; background: var(--c-surface); color: var(--c-text); font: inherit; padding: 4px; }
+.lm-focus-order-actions { display: flex; flex-wrap: wrap; }
+.lm-focus-order-actions button, .lm-focus-remove { min-height: 44px; border: 0; background: transparent; color: var(--c-text-2); font: inherit; cursor: pointer; padding: 4px; }
+.lm-focus-order-actions button:disabled { opacity: .4; cursor: default; }
+.lm-focus-remove { color: var(--c-danger, #b91c1c); }
+.lm-focus-empty { padding: 8px; margin: 0; font-size: 11px; color: var(--c-text-3); }
+.lm-focus-add { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 6px 5px; background: transparent; color: color-mix(in srgb, var(--section-accent) var(--c-ink-share), #fff); border: 0; border-top: 1px solid var(--c-border); font: 600 11px/1.2 'DM Sans', sans-serif; text-align: left; cursor: pointer; }
+.lm-focus-add span { width: 32px; height: 32px; display: grid; place-items: center; flex-shrink: 0; border: 1.5px dashed color-mix(in srgb, var(--section-accent) 50%, transparent); border-radius: 10px; font-size: 16px; }
+.lm-focus-sync { margin: 0; padding: 4px; color: var(--c-text-3); font-size: 11px; }
+.lm-focus-app-external { margin-left: auto; flex-shrink: 0; color: var(--c-text-3); font-size: 11px; }
+.lm-focus-launcher[aria-current='page'] { background: color-mix(in srgb, var(--section-accent) 14%, var(--c-surface)); font-weight: 700; }
+.lm-focus-app.is-dragging { opacity: .45; }
+.lm-focus-cards button:focus-visible, .lm-focus-cards a:focus-visible, .lm-focus-cards select:focus-visible, .lm-focus-compact button:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
+.lm-focus-resize { position: absolute; top: 0; right: -5px; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; z-index: 1; }
+.lm-focus-resize:focus-visible { outline: 2px solid var(--c-focus); }
+.lm-focus-compact { display: none; }
+.lm-sidebar > .lm-focus-cards { padding: 10px; flex-shrink: 1; min-height: 0; overflow-y: auto; max-height: 65%; }
+@media (max-width: 600px) {
+  .lm-focus-rail { width: 58px; min-width: 58px; }
+  .lm-focus-desktop, .lm-focus-resize { display: none; }
+  .lm-focus-compact { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 3px; }
+  .lm-focus-compact button { width: 48px; min-height: 54px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--c-text-2); font: 600 9px/1.1 'DM Sans', sans-serif; cursor: pointer; }
+  .lm-focus-compact .lm-section-model { width: 36px; height: 36px; }
+  .lm-focus-compact button[aria-pressed='true'] { background: color-mix(in srgb, var(--section-accent) 11%, var(--c-surface)); border-color: color-mix(in srgb, var(--section-accent) 30%, var(--c-border)); color: var(--section-accent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lm-focus-heading > button { transition: background .15s ease; }
+  .lm-focus-section-icon { transition: box-shadow .25s ease, scale .25s cubic-bezier(.2, 1.6, .4, 1); }
+  .lm-focus-heading > button:hover .lm-focus-section-icon, .lm-focus-heading > button:focus-visible .lm-focus-section-icon { scale: 1.06; box-shadow: inset 0 1px rgba(255,255,255,.55), 0 8px 18px color-mix(in srgb, var(--section-accent) 38%, transparent); }
+  .lm-focus-heading > button:active .lm-focus-section-icon { scale: .94; }
+  .lm-focus-add span { transition: rotate .25s ease; }
+  .lm-focus-add:is(:hover, :focus-visible) span { rotate: 90deg; }
+  .lm-focus-compact .lm-section-model { transition: scale .25s cubic-bezier(.2, 1.6, .4, 1); }
+  .lm-focus-compact button:active .lm-section-model { scale: .86; }
+}
+/* Override generic document-link styling only inside launcher rows. */
+.lm-focus-cards .lm-focus-app a.lm-focus-launcher,
+.lm-focus-cards .lm-focus-app a.lm-focus-launcher:visited { color: var(--c-text-2); text-decoration: none; }
+.lm-focus-cards .lm-focus-app a.lm-focus-launcher:hover { color: var(--c-text); text-decoration: none; }
+.lm-focus-options { min-width: 44px; }

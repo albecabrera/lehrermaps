@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lehrermaps-v64';
+const CACHE_VERSION = 'lehrermaps-v86';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -8,20 +8,15 @@ const APP_SHELL = [
   '/apple-touch-icon.png',
   '/apple-touch-icon-180x180.png',
   '/assets/logineo-logo.jpg',
+  '/assets/click-teach-publisher-logo.png',
   '/assets/icons/esg-logo-overlay.svg',
-  '/assets/icons/lehrermaps-mark.svg',
-  '/assets/icons/lehrermaps-favicon-16.png',
-  '/assets/icons/lehrermaps-favicon-32.png',
-  '/assets/icons/lehrermaps-icon-192.png',
-  '/assets/icons/lehrermaps-icon-512.png',
-  '/assets/icons/lehrermaps-icon-maskable-512.png',
-  '/assets/icons/lehrermaps-apple-touch-icon.png',
-  '/assets/icons/lehrermaps-v2-favicon-16.png',
-  '/assets/icons/lehrermaps-v2-favicon-32.png',
-  '/assets/icons/lehrermaps-v2-icon-192.png',
-  '/assets/icons/lehrermaps-v2-icon-512.png',
-  '/assets/icons/lehrermaps-v2-icon-maskable-512.png',
-  '/assets/icons/lehrermaps-v2-apple-touch-icon.png',
+  '/assets/icons/LehrerMaps_logo.png',
+  '/assets/icons/LehrerMaps_logo-16.png',
+  '/assets/icons/LehrerMaps_logo-32.png',
+  '/assets/icons/LehrerMaps_logo-192.png',
+  '/assets/icons/LehrerMaps_logo-512.png',
+  '/assets/icons/LehrerMaps_logo-maskable-512.png',
+  '/assets/icons/LehrerMaps_logo-apple-touch-icon.png',
   '/assets/icons/safari-pinned-tab.svg',
 ];
 
@@ -59,7 +54,7 @@ function extractReferencedAssets(source, baseUrl) {
 }
 
 async function cacheReferencedAssets(cache, initialAssets) {
-  const queue = initialAssets.map((asset) => new URL(asset, self.location.origin));
+  const queue = Array.from(initialAssets, (asset) => new URL(asset, self.location.origin));
   const visited = new Set();
 
   while (queue.length) {
@@ -103,10 +98,35 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
+  // Safari/iPadOS probes media with byte ranges and requires real 206 responses.
+  // The generic cache below stores full 200 responses and cannot serve ranges.
+  // Leave media to the browser's network/HTTP cache, including existing cached
+  // MP4 URLs. Posters and the offline application shell remain cacheable.
+  if (req.headers.has('range') || req.destination === 'video' || req.destination === 'audio' ||
+      /\.(?:mp4|m4v|mov|webm|mp3|m4a|aac|ogg|wav)$/i.test(url.pathname)) return;
+
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).catch(() => caches.match('/index.html'))
     );
+    return;
+  }
+
+  // Installation must see current icon URLs, not yesterday's cached manifest.
+  if (url.pathname === '/manifest.json') {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(req, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Unable to refresh manifest');
+        const cache = await caches.open(CACHE_VERSION);
+        await cache.put(req, response.clone());
+        return response;
+      } catch (error) {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        throw error;
+      }
+    })());
     return;
   }
 

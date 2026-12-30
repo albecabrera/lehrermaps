@@ -1,4 +1,4 @@
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 
 const PDF_URL = '/terminplan-schuljahr-2026-27.pdf';

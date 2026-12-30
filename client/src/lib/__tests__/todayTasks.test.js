@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isTaskReminderEligible, normalizeTodayTasks, orderTasksByCompletion, taskDueAt, toggleTodayTask, updateTodayTaskDue, updateTodayTaskText } from '../todayTasks.js';
+import { moveTodayTask, isTaskReminderEligible, normalizeTodayTasks, orderTasksByCompletion, taskDueAt, toggleTodayTask, updateTodayTaskDue, updateTodayTaskText } from '../todayTasks.js';
 
 const tasks = [
   { id: 'first', text: 'Erste offene Aufgabe', done: false },
@@ -42,4 +42,15 @@ test('computes reminder eligibility only for incomplete tasks with a full due da
   assert.equal(isTaskReminderEligible(due, new Date(2026, 8, 12, 8, 30)), true);
   assert.equal(isTaskReminderEligible({ ...due, done: true }, new Date(2026, 8, 12, 8, 31)), false);
   assert.equal(isTaskReminderEligible(updateTodayTaskDue([due], 'due', '', '')[0], new Date(2026, 8, 12, 8, 31)), false);
+});
+
+ test('moves cards in either direction and preserves manual order across reload normalization', () => {
+  const original = structuredClone(tasks);
+  const forward = moveTodayTask(tasks, 'first', 'second');
+  assert.deepEqual(forward.map(t => t.id), ['done-first', 'second', 'first', 'done-second']);
+  assert.deepEqual(normalizeTodayTasks(forward), forward);
+  assert.deepEqual(moveTodayTask(forward, 'first', 'done-first'), tasks);
+  assert.deepEqual(tasks, original);
+  assert.deepEqual(moveTodayTask(tasks, 'missing', 'second'), tasks);
+  assert.deepEqual(moveTodayTask(tasks, 'first', 'first'), tasks);
 });

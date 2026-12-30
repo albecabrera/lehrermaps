@@ -1,3 +1,4 @@
+import { isWorkspaceFullscreen, requestWorkspaceFullscreen } from '../lib/workspaceSurface';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import FileBadge from './FileBadge';
 import { detectKind } from '../constants/structure';
@@ -10,16 +11,16 @@ export default function FilePreview({ file, accent = '#E8472A', onClose, onCommi
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
-    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    const onChange = () => setIsFullscreen(isWorkspaceFullscreen(containerRef.current));
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    if (!document.fullscreenElement) {
-      containerRef.current?.requestFullscreen();
+    if (!isWorkspaceFullscreen(containerRef.current)) {
+      requestWorkspaceFullscreen(containerRef.current).catch(() => {});
     } else {
-      document.exitFullscreen();
+      document.exitFullscreen().catch(() => {});
     }
   }, []);
 

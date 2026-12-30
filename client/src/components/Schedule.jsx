@@ -1,9 +1,11 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { useLang } from '../contexts/LangContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useIsMobile } from '../hooks/useIsMobile';
-import api from '../lib/api';
+import useIsOnline from '../hooks/useIsOnline';
+import api, { getSchedule } from '../lib/api';
+import { isOfflineFallback } from '../lib/offlineSnapshot';
 import { BREAKS, SCHEDULE_META_KEY, getScheduleSettings, withScheduleSettings } from '../lib/schedule';
 import { scheduleOneNoteTarget } from '../lib/externalApps';
 
@@ -82,7 +84,9 @@ function hydrateSchedule(raw) {
 
 export default function Schedule({ onNavigate, folders = [], onClose }) {
   const { t, lang } = useLang();
+  const online = useIsOnline();
   const [schedule, setSchedule] = useState(() => hydrateSchedule(loadCache()));
+  const [staleOfflineSnapshot, setStaleOfflineSnapshot] = useState(false);
   const [picker, setPicker] = useState(null); // { day, period, rect }
   const [supervisionPicker, setSupervisionPicker] = useState(null); // { breakKey, day, rect }
   const [editAnnouncement, setEditAnnouncement] = useState('');
@@ -94,11 +98,29 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
   useEscapeKey(isMobile && !!onClose, onClose);
 
   useEffect(() => {
-    api.get('/schedule').then((res) => {
-      const data = hydrateSchedule(res.data || {});
+    getSchedule().then((res) => {
+      setStaleOfflineSnapshot(isOfflineFallback(res));
+      const data = hydrateSchedule(res || {});
       setSchedule(data);
-      writeCache(data);
+      if (online && !isOfflineFallback(res)) writeCache(data);
     }).catch(() => {});
+  }, [online]);
+
+  useEffect(() => {
+    const snapshotCleared = () => {
+      setSchedule({});
+      setStaleOfflineSnapshot(false);
+      if (!navigator.onLine) return;
+      getSchedule().then((res) => {
+        const fallback = isOfflineFallback(res);
+        setStaleOfflineSnapshot(fallback);
+        const data = hydrateSchedule(res || {});
+        setSchedule(data);
+        if (!fallback) writeCache(data);
+      }).catch(() => {});
+    };
+    window.addEventListener('lm-offline-snapshot-cleared', snapshotCleared);
+    return () => window.removeEventListener('lm-offline-snapshot-cleared', snapshotCleared);
   }, []);
 
   const DAYS = lang === 'es' ? DAYS_ES : DAYS_DE;
@@ -106,12 +128,14 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
   const visibleDays = isPhone ? [selectedDay] : WEEKDAYS;
   const fileDate = new Date().toISOString().slice(0, 10);
   const scheduleSettings = getScheduleSettings(schedule);
+  const readOnly = !online || staleOfflineSnapshot;
 
   const persist = useCallback((next) => {
+    if (readOnly) return;
     setSchedule(next);
     writeCache(next);
     api.put('/schedule', next).catch(() => {});
-  }, []);
+  }, [readOnly]);
 
   const saveCell = useCallback(({ label, location, folderId }) => {
     if (!picker) return;
@@ -169,9 +193,17 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
   }, [supervisionPicker, saveSupervision]);
 
   const openPicker = useCallback((day, period, el) => {
+    if (readOnly) return;
     const rect = el.getBoundingClientRect();
     setPicker({ day, period, rect });
-  }, []);
+  }, [readOnly]);
+
+  useEffect(() => {
+    if (!readOnly) return;
+    setPicker(null);
+    setSupervisionPicker(null);
+    setDragOverKey(null);
+  }, [readOnly]);
 
   const onDropToCell = useCallback((day, period, payload) => {
     if (!payload) return;
@@ -284,7 +316,8 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
         </button>
       </div>
 
-      <ScheduleTimeSettings schedule={schedule} onSave={(periods, breaks) => persist(withScheduleSettings(schedule, periods, breaks))} />
+      {readOnly && <p role="status">Offline-Kopie · schreibgeschützt.</p>}
+      <ScheduleTimeSettings schedule={schedule} readOnly={readOnly} onSave={(periods, breaks) => persist(withScheduleSettings(schedule, periods, breaks))} />
 
       {isPhone && (
         <nav className="lm-schedule-day-selector" aria-label={lang === 'es' ? 'Día del horario' : 'Stundenplantag'}>
@@ -321,8 +354,8 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
         {/* Period rows */}
         {Array.from({ length: PERIODS }, (_, p) => (
           [
-            p === 2 && <BreakRow key="break-fruehstueck" breakKey="break-fruehstueck" label="Pause" time={formatScheduleTime(scheduleSettings.breaks[0])} value={schedule['break-fruehstueck'] || {}} days={visibleDays} onEditDay={(day, element) => setSupervisionPicker({ breakKey: 'break-fruehstueck', day, rect: element.getBoundingClientRect() })} onNavigate={onNavigate} folders={folders} />,
-            p === 4 && <BreakRow key="break-mittag" breakKey="break-mittag" label="Pause" time={formatScheduleTime(scheduleSettings.breaks[1])} value={schedule['break-mittag'] || {}} days={visibleDays} onEditDay={(day, element) => setSupervisionPicker({ breakKey: 'break-mittag', day, rect: element.getBoundingClientRect() })} onNavigate={onNavigate} folders={folders} />,
+            p === 2 && <BreakRow key="break-fruehstueck" breakKey="break-fruehstueck" label="Pause" time={formatScheduleTime(scheduleSettings.breaks[0])} value={schedule['break-fruehstueck'] || {}} days={visibleDays} readOnly={readOnly} onEditDay={(day, element) => { if (!readOnly) setSupervisionPicker({ breakKey: 'break-fruehstueck', day, rect: element.getBoundingClientRect() }); }} onNavigate={onNavigate} folders={folders} />,
+            p === 4 && <BreakRow key="break-mittag" breakKey="break-mittag" label="Pause" time={formatScheduleTime(scheduleSettings.breaks[1])} value={schedule['break-mittag'] || {}} days={visibleDays} readOnly={readOnly} onEditDay={(day, element) => { if (!readOnly) setSupervisionPicker({ breakKey: 'break-mittag', day, rect: element.getBoundingClientRect() }); }} onNavigate={onNavigate} folders={folders} />,
             <div key={`label-${p}`} className="lm-schedule-period-label" style={{
               fontSize: 10, color: 'var(--c-text-3)', textAlign: 'right',
               paddingRight: 8, paddingTop: 10, fontFamily: '"DM Mono", monospace',
@@ -339,6 +372,7 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
                   day={d}
                   period={p}
                   cell={cell}
+                  readOnly={readOnly}
                   onEdit={(el) => openPicker(d, p, el)}
                   onEditStateChange={setEditAnnouncement}
                   onUnlink={() => unlink(d, p)}
@@ -346,6 +380,7 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
                   folders={folders}
                   dragOver={dragOverKey === key}
                   onDragOver={(e) => {
+                    if (readOnly) return;
                     e.preventDefault();
                     const payload = readDndPayload(e.dataTransfer);
                     e.dataTransfer.dropEffect = payload?.type === 'subject' ? 'copy' : 'move';
@@ -355,6 +390,7 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
                     if (dragOverKey === key) setDragOverKey(null);
                   }}
                   onDrop={(e) => {
+                    if (readOnly) return;
                     e.preventDefault();
                     const payload = readDndPayload(e.dataTransfer);
                     setDragOverKey(null);
@@ -392,7 +428,7 @@ export default function Schedule({ onNavigate, folders = [], onClose }) {
   );
 }
 
-function ScheduleTimeSettings({ schedule, onSave }) {
+function ScheduleTimeSettings({ schedule, readOnly, onSave }) {
   const settings = getScheduleSettings(schedule);
   const schedulePeriods = settings.periods;
   const scheduleBreaks = settings.breaks;
@@ -415,6 +451,7 @@ function ScheduleTimeSettings({ schedule, onSave }) {
   };
   const save = (event) => {
     event.preventDefault();
+    if (readOnly) return;
     if (!getScheduleSettings(withScheduleSettings(schedule, periods, breaks)).configured) {
       setInvalid(true);
       return;
@@ -425,8 +462,9 @@ function ScheduleTimeSettings({ schedule, onSave }) {
   return (
     <section className="lm-schedule-times" aria-label="Stundenzeiten">
       <div><strong>Stunden- und Pausenzeiten</strong><span>{configured ? 'Für das Heute-Cockpit eingerichtet' : 'Bitte Zeiten einrichten, damit Heute reale Unterrichts- und Pausenzeiten zeigen kann.'}</span></div>
-      <button type="button" className="lm-schedule-times-toggle" onClick={openEditor} aria-expanded={open}>{open ? 'Schließen' : configured ? 'Zeiten bearbeiten' : 'Zeiten einrichten'}</button>
+      <button type="button" disabled={readOnly} className="lm-schedule-times-toggle" onClick={openEditor} aria-expanded={open}>{open ? 'Schließen' : configured ? 'Zeiten bearbeiten' : 'Zeiten einrichten'}</button>
       {open && <form className="lm-schedule-times-form" onSubmit={save}>
+        <fieldset disabled={readOnly}>
         {periods.flatMap((period, index) => {
           const fields = [<label key={`period-${index}`}>Block {index + 1}<span><input aria-label={`Block ${index + 1} Beginn`} type="time" value={period.start} onChange={(e) => { setInvalid(false); setPeriods(periods.map((item, i) => i === index ? { ...item, start: e.target.value } : item)); }} required /><input aria-label={`Block ${index + 1} Ende`} type="time" value={period.end} onChange={(e) => { setInvalid(false); setPeriods(periods.map((item, i) => i === index ? { ...item, end: e.target.value } : item)); }} required /></span></label>];
           const breakIndex = index === 1 ? 0 : index === 3 ? 1 : null;
@@ -435,6 +473,7 @@ function ScheduleTimeSettings({ schedule, onSave }) {
         })}
         {invalid && <p className="lm-schedule-times-error" role="alert">Jeder Block und jede Pause braucht eine gültige Zeit und muss nach dem vorherigen Eintrag beginnen.</p>}
         <button type="submit" className="lm-button lm-button-primary">Zeiten speichern</button>
+        </fieldset>
       </form>}
     </section>
   );
@@ -442,7 +481,7 @@ function ScheduleTimeSettings({ schedule, onSave }) {
 
 function ScheduleCell({
   day, period, cell, onEdit, onUnlink, onNavigate,
-  folders, onEditStateChange,
+  folders, onEditStateChange, readOnly,
   dragOver, onDragOver, onDragLeave, onDrop,
 }) {
   const { t } = useLang();
@@ -468,7 +507,10 @@ function ScheduleCell({
     focusAfterModeChange.current = null;
   }, [editing]);
 
+  useEffect(() => { if (readOnly) setEditing(false); }, [readOnly]);
+
   const beginEditing = () => {
+    if (readOnly) return;
     window.clearTimeout(navigationTimer.current);
     navigationTimer.current = null;
     focusAfterModeChange.current = 'edit';
@@ -484,20 +526,20 @@ function ScheduleCell({
   };
   const handleClick = () => {
     if (suppressClick.current) { suppressClick.current = false; return; }
-    if (!cell) { onEdit(ref.current); return; }
+    if (!cell) { if (!readOnly) onEdit(ref.current); return; }
     if (canNav) {
       window.clearTimeout(navigationTimer.current);
       navigationTimer.current = window.setTimeout(() => onNavigate(navigationTarget), 260);
     }
   };
   const handleKeyDown = (event) => {
-    if ((event.key === 'Enter' || event.key === ' ') && cell) {
+    if (!readOnly && (event.key === 'Enter' || event.key === ' ') && cell) {
       event.preventDefault();
       beginEditing();
     }
   };
   const startLongPress = (event) => {
-    if (!cell || event.pointerType !== 'touch') return;
+    if (readOnly || !cell || event.pointerType !== 'touch') return;
     longPressTimer.current = window.setTimeout(() => {
       suppressClick.current = true;
       beginEditing();
@@ -520,8 +562,9 @@ function ScheduleCell({
     <div
       className={`lm-schedule-cell${editing ? ' is-editing' : ''}`}
       ref={ref}
-      draggable={!!cell && !editing}
+      draggable={!!cell && !editing && !readOnly}
       onDragStart={(e) => {
+        if (readOnly) { e.preventDefault(); return; }
         if (!cell) return;
         const payload = JSON.stringify({
           type: 'cell',
@@ -534,10 +577,10 @@ function ScheduleCell({
         e.dataTransfer.setData('text/plain', payload);
       }}
       onDragEnd={() => onDragLeave?.()}
-      onDragOver={onDragOver}
+      onDragOver={(event) => { if (!readOnly) onDragOver?.(event); }}
       onDragLeave={onDragLeave}
-      onDrop={onDrop}
-      onDoubleClick={(event) => { if (cell) { event.preventDefault(); event.stopPropagation(); beginEditing(); } }}
+      onDrop={(event) => { if (!readOnly) onDrop?.(event); }}
+      onDoubleClick={(event) => { if (!readOnly && cell) { event.preventDefault(); event.stopPropagation(); beginEditing(); } }}
       onPointerDown={startLongPress}
       onPointerUp={stopLongPress}
       onPointerCancel={stopLongPress}
@@ -557,7 +600,7 @@ function ScheduleCell({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {!editing ? <button ref={mainButtonRef} type="button" className="lm-schedule-cell-main" onClick={handleClick} onKeyDown={handleKeyDown} aria-label={cell ? `${cell.label}${canNav ? ` – einmal klicken für ${navigationTarget.label || t('schedule.navigate')}` : ''}. Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten.` : 'Stundenplanfeld bearbeiten'} title={cell ? 'Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten' : 'Stundenplanfeld bearbeiten'}>{cellContent}</button> : cellContent}
+      {!editing ? <button ref={mainButtonRef} type="button" className="lm-schedule-cell-main" onClick={handleClick} onKeyDown={handleKeyDown} aria-label={cell ? `${cell.label}${canNav ? ` – einmal klicken für ${navigationTarget.label || t('schedule.navigate')}` : ''}${readOnly ? '' : '. Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten.'}` : (readOnly ? 'Kein Eintrag' : 'Stundenplanfeld bearbeiten')} title={cell && !readOnly ? 'Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten' : undefined}>{cellContent}</button> : cellContent}
       {cell && editing && (
         <div className="lm-schedule-cell-edit-actions">
           <button
@@ -630,7 +673,7 @@ function formatScheduleTime(range) {
   return range?.start && range?.end ? `${range.start}–${range.end}` : '';
 }
 
-function BreakRow({ breakKey, label, time, value, days, onEditDay, onNavigate, folders }) {
+function BreakRow({ breakKey, label, time, value, days, onEditDay, onNavigate, folders, readOnly }) {
   return [
     <div key={`${breakKey}-label`} className="lm-schedule-break-row-label" style={{
       display: 'flex', alignItems: 'center',
@@ -640,12 +683,12 @@ function BreakRow({ breakKey, label, time, value, days, onEditDay, onNavigate, f
       minHeight: 76,
     }}><span>{label}</span>{time && <span className="lm-schedule-break-row-time">{time}</span>}</div>,
     ...days.map((d) => (
-      <BreakDayCell key={`${breakKey}-${d}`} entry={value[d]} onEdit={(element) => onEditDay(d, element)} onNavigate={onNavigate} folders={folders} />
+      <BreakDayCell key={`${breakKey}-${d}`} entry={value[d]} readOnly={readOnly} onEdit={(element) => onEditDay(d, element)} onNavigate={onNavigate} folders={folders} />
     )),
   ];
 }
 
-function BreakDayCell({ entry, onEdit, onNavigate, folders = [] }) {
+function BreakDayCell({ entry, onEdit, onNavigate, folders = [], readOnly }) {
   const [hovered, setHovered] = useState(false);
   const ref = useRef(null);
   const longPressTimer = useRef(null);
@@ -661,13 +704,13 @@ function BreakDayCell({ entry, onEdit, onNavigate, folders = [] }) {
   const navigationTimer = useRef(null);
   useEffect(() => () => window.clearTimeout(longPressTimer.current), []);
   useEffect(() => () => window.clearTimeout(navigationTimer.current), []);
-  const beginEditing = () => onEdit(ref.current);
+  const beginEditing = () => { if (!readOnly) onEdit(ref.current); };
   const navigate = () => {
     window.clearTimeout(navigationTimer.current);
     navigationTimer.current = window.setTimeout(() => onNavigate(navigationTarget), 260);
   };
   const startLongPress = (event) => {
-    if (!active || event.pointerType !== 'touch') return;
+    if (readOnly || !active || event.pointerType !== 'touch') return;
     longPressTimer.current = window.setTimeout(() => { suppressClick.current = true; beginEditing(); }, 550);
   };
   const stopLongPress = () => window.clearTimeout(longPressTimer.current);
@@ -676,16 +719,16 @@ function BreakDayCell({ entry, onEdit, onNavigate, folders = [] }) {
       ref={ref}
       type="button"
       onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } if (!active) beginEditing(); else if (canNavigate) navigate(); }}
-      onDoubleClick={(event) => { if (active) { event.preventDefault(); window.clearTimeout(navigationTimer.current); beginEditing(); } }}
-      onKeyDown={(event) => { if (active && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); beginEditing(); } }}
+      onDoubleClick={(event) => { if (!readOnly && active) { event.preventDefault(); window.clearTimeout(navigationTimer.current); beginEditing(); } }}
+      onKeyDown={(event) => { if (!readOnly && active && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); beginEditing(); } }}
       onPointerDown={startLongPress}
       onPointerUp={stopLongPress}
       onPointerCancel={stopLongPress}
       onPointerLeave={stopLongPress}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      aria-label={active ? `${label}${canNavigate ? ` – einmal klicken für ${navigationTarget.label || 'OneNote öffnen'}` : ''}. Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten.` : 'Aufsicht hinzufügen'}
-      title={active ? 'Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten' : 'Aufsicht hinzufügen'}
+      aria-label={active ? `${label}${canNavigate ? ` – einmal klicken für ${navigationTarget.label || 'OneNote öffnen'}` : ''}${readOnly ? '' : '. Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten.'}` : (readOnly ? 'Keine Aufsicht eingetragen' : 'Aufsicht hinzufügen')}
+      title={active && !readOnly ? 'Doppelklicken, lange drücken oder Eingabetaste zum Bearbeiten' : undefined}
       style={{
         minHeight: 76, borderRadius: 6, cursor: 'pointer',
         border: `1px solid ${active ? AUFSICHT_COLOR + '66' : hovered ? AUFSICHT_COLOR + '33' : 'var(--c-border)'}`,

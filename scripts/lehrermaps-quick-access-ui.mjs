@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+// Synthetic API only. QUICK_ACCESS_SOURCE_ROOT selects an isolated pinned client.
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const require = createRequire(new URL('../client/package.json', import.meta.url));
+const { createServer } = await import(path.join(path.dirname(require.resolve('vite/package.json')), 'dist/node/index.js'));
+const { chromium } = require('playwright');
+const root = path.resolve(process.env.QUICK_ACCESS_SOURCE_ROOT || 'client');
+const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">import React from "react";import{createRoot}from"react-dom/client";import Catalog from"/src/components/QuickAccessCatalog.jsx";import"/src/index.css";createRoot(document.getElementById("root")).render(React.createElement(Catalog));</script></body></html>';
+const vite = await createServer({ root, configFile: path.join(root, 'vite.config.js'), cacheDir: path.join(process.env.TMPDIR || '/tmp', `quick-access-vite-${process.pid}`), server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'synthetic-catalog', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (req.url !== '/__test.html') return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, html)); }); } }] });
+let browser;
+try {
+ await vite.listen(); browser = await chromium.launch(); const page = await browser.newPage(); await page.clock.install();
+ const calls = []; let pins = [{ id: 1, station_name: 'Synthetic station', school_year_group: '6' }]; let items = [{ id: 1, title: 'Synthetic UCS', category: 'ucs', tags: [], is_favorite: true, last_opened_at: '2026-01-01', original_name: 'sample.pdf' }, { id: 2, title: 'Synthetic ANTON', category: 'anton', tags: [] }];
+ await page.route('**/api/**', async route => { const req = route.request(); const url = new URL(req.url()); const p = url.pathname.replace('/api', ''); calls.push([req.method(), p, url.search, req.postData()]); let json = {};
+ if (req.method() === 'GET') json = p === '/quick-access' ? items : p === '/ipad-pins' ? pins : {};
+ if (p.endsWith('/reveal')) json = { pin: '012345' };
+ if (req.method() === 'POST' && p === '/ipad-pins') { const { pin, ...station } = req.postDataJSON(); pins.push({ id: 2, ...station }); }
+ if (req.method() === 'PATCH' && p === '/ipad-pins/2') { const { pin, ...station } = req.postDataJSON(); pins = pins.map(item => item.id === 2 ? { ...item, ...station } : item); }
+ if (req.method() === 'DELETE' && p === '/ipad-pins/2') pins = pins.filter(item => item.id !== 2);
+ if (req.method() === 'PATCH' && p === '/quick-access/1') items[0] = { ...items[0], ...req.postDataJSON() };
+ if (req.method() === 'DELETE') items = items.filter(i => p !== `/quick-access/${i.id}`);
+ await route.fulfill(p.endsWith('/content') ? { contentType: 'application/pdf', body: 'synthetic' } : { json }); });
+ await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/__test.html`); await page.getByText('Synthetic UCS', { exact: false }).first().waitFor();
+ assert.equal(await page.locator('.lm-quick-access-catalog-grid').count(), 0, 'duplicate permanent category cards removed');
+ assert.equal(await page.getByRole('navigation', { name: 'Kategorien' }).count(), 1);
+ const management = page.locator('details').filter({ has: page.locator('summary', { hasText: /^Verwalten$/ }) });
+ assert.equal(await management.getAttribute('open'), null); assert.equal(await page.getByRole('button', { name: '+ Dokument hinzufügen', exact: true }).isVisible(), false);
+ const recommendation = page.locator('details.lm-quick-access-recommendations'); assert.equal(await recommendation.count(), 2);
+ const search = page.getByLabel('Schnellzugriff durchsuchen'); await search.fill('ANTON'); await page.clock.fastForward(350); await page.getByRole('heading', { name: 'Treffer für „ANTON“' }).waitFor(); assert.equal(await recommendation.count(), 0); assert.equal(await page.locator('.lm-quick-access-document').count(), 1);
+ await search.fill(''); await page.clock.fastForward(350); await page.getByRole('button', { name: 'UCS', exact: true }).click(); assert.equal(await recommendation.count(), 0); assert.equal(await page.locator('.lm-quick-access-document').count(), 1);
+ const row = page.locator('.lm-quick-access-document').first(); const actions = row.locator('summary'); await actions.focus(); await page.keyboard.press('Enter'); assert.equal(await row.getByRole('button', { name: 'Herunterladen' }).isVisible(), true); await page.keyboard.press('Enter'); assert.equal(await row.getByRole('button', { name: 'Herunterladen' }).isVisible(), false); await actions.click();
+ await row.getByRole('button', { name: 'Öffnen', exact: true }).click(); await row.getByRole('button', { name: 'Herunterladen' }).click(); await row.getByRole('button', { name: 'Favorit entfernen' }).click();
+ await row.getByRole('button', { name: 'Bearbeiten', exact: true }).click(); await page.getByPlaceholder('Titel', { exact: true }).fill('Synthetic edited'); await page.getByRole('button', { name: 'Speichern', exact: true }).click(); await page.getByText('Metadaten aktualisiert.').waitFor();
+ const file = { name: 'sample.pdf', mimeType: 'application/pdf', buffer: Buffer.from('synthetic') }; await row.getByLabel('Ersetzen').setInputFiles(file); await page.getByText('Datei ersetzt.').waitFor();
+ if (await management.getAttribute('open') === null) await management.locator('summary').click(); await page.getByRole('button', { name: '+ Dokument hinzufügen', exact: true }).click(); const form = page.locator('form').first(); await form.getByPlaceholder('Titel', { exact: true }).fill('Synthetic added'); await form.locator('input[type=file]').setInputFiles(file); await form.getByRole('button', { name: 'Speichern' }).click(); await page.getByText('Dokument hinzugefügt.').waitFor();
+ await page.getByRole('button', { name: 'iPad', exact: true }).click(); await page.getByRole('button', { name: '📋 Kopieren' }).click(); await page.getByText('Bitte PIN zuerst anzeigen.').waitFor(); await page.context().grantPermissions(['clipboard-read', 'clipboard-write']); await page.getByRole('button', { name: '👁 Anzeigen' }).click(); await page.getByText('PIN', { exact: false }).filter({ hasText: '012345' }).last().waitFor(); await page.getByRole('button', { name: '📋 Kopieren' }).click(); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '012345'); await page.clock.fastForward(30001); assert.equal(await page.getByText(/012345/).count(), 0);
+ for (const width of [320, 390, 768, 1440]) { await page.setViewportSize({ width, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow ${width}`); }
+ if (await management.getAttribute('open') === null) await management.locator('summary').click();
+ await page.getByRole('button', { name: '+ iPad-PIN verwalten', exact: true }).click();
+ await page.getByPlaceholder('Station, z. B. Jahrgang 6', { exact: true }).fill('Synthetic added station'); await page.getByPlaceholder('Jahrgang', { exact: true }).fill('7'); await page.getByPlaceholder('PIN (4–12 Ziffern)', { exact: true }).fill('654321'); await page.getByRole('button', { name: 'Verschlüsselt speichern', exact: true }).click(); await page.getByText('PIN verschlüsselt gespeichert.', { exact: true }).waitFor();
+ const pinRow = page.locator('.lm-quick-access-pin').filter({ hasText: 'Synthetic added station' }); await pinRow.getByRole('button', { name: '✏️ Bearbeiten', exact: true }).click(); await page.getByPlaceholder('Station, z. B. Jahrgang 6', { exact: true }).fill('Synthetic renamed station'); await page.getByRole('button', { name: 'Änderungen speichern', exact: true }).click(); await page.getByText('PIN-Station aktualisiert.', { exact: true }).waitFor();
+ const renamedPin = page.locator('.lm-quick-access-pin').filter({ hasText: 'Synthetic renamed station' }); page.once('dialog', d => d.dismiss()); await renamedPin.getByRole('button', { name: 'Löschen', exact: true }).click(); assert.equal(calls.filter(c => c[0] === 'DELETE').length, 0); page.once('dialog', d => d.accept()); await renamedPin.getByRole('button', { name: 'Löschen', exact: true }).click(); await renamedPin.waitFor({ state: 'detached' });
+ assert.deepEqual(JSON.parse(calls.find(c => c[0] === 'POST' && c[1] === '/ipad-pins')[3]), { station_name: 'Synthetic added station', school_year_group: '7', pin: '654321', notes: '' }); assert.equal(JSON.parse(calls.find(c => c[0] === 'PATCH' && c[1] === '/ipad-pins/2')[3]).pin, ''); assert.ok(calls.some(c => c[0] === 'DELETE' && c[1] === '/ipad-pins/2'));
+ await page.getByRole('button', { name: 'UCS', exact: true }).click(); await row.locator('summary').click(); page.once('dialog', d => d.dismiss()); await row.getByRole('button', { name: 'Löschen', exact: true }).click(); assert.equal(calls.filter(c => c[0] === 'DELETE' && c[1].startsWith('/quick-access/')).length, 0); page.once('dialog', d => d.accept()); await row.getByRole('button', { name: 'Löschen', exact: true }).click(); await page.getByText('Keine Einträge.', { exact: true }).waitFor();
+ for (const [method, endpoint] of [['POST','/quick-access/1/open'], ['GET','/quick-access/1/content'], ['PATCH','/quick-access/1'], ['POST','/quick-access/1/replace'], ['POST','/quick-access'], ['DELETE','/quick-access/1'], ['POST','/ipad-pins/1/reveal']]) assert.ok(calls.some(c => c[0] === method && c[1] === endpoint), `${method} ${endpoint}`);
+ assert.ok(calls.some(c => c[1].endsWith('/content') && c[2] === '?download=1')); console.log('PASS: synthetic catalog organization, keyboard disclosures, document handlers, PIN mask/copy/remask, responsive widths');
+} finally { await browser?.close(); await vite.close(); }

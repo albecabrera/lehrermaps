@@ -1,3 +1,4 @@
+import { ink } from '../lib/ink';
 import { useState, useRef, useEffect } from 'react';
 import { SUBJECTS } from '../constants/structure';
 
@@ -358,13 +359,13 @@ export default function WorksheetGenerator({ onClose, onOpenTerminal, onSaveMate
                 </div>
                 <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {['Offene Fragen', 'Lückentext', 'Multiple Choice', 'Zuordnung', 'Tabelle'].map((type) => (
-                    <button key={type} onClick={() => toggleTaskType(type)} style={{ border: `1px solid ${meta.taskTypes.includes(type) ? accentColor : 'var(--c-border)'}`, borderRadius: 999, background: meta.taskTypes.includes(type) ? `${accentColor}18` : 'transparent', color: meta.taskTypes.includes(type) ? accentColor : 'var(--c-text-2)', padding: '5px 8px', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>{type}</button>
+                    <button key={type} onClick={() => toggleTaskType(type)} style={{ border: `1px solid ${meta.taskTypes.includes(type) ? accentColor : 'var(--c-border)'}`, borderRadius: 999, background: meta.taskTypes.includes(type) ? `${accentColor}18` : 'transparent', color: meta.taskTypes.includes(type) ? ink(accentColor) : 'var(--c-text-2)', padding: '5px 8px', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}>{type}</button>
                   ))}
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--c-text-2)', padding: '0 5px' }}><input type="checkbox" checked={meta.lrs} onChange={(e) => updateMeta('lrs', e.target.checked)} /> LRS-freundlich</label>
                 </div>
               </div>
               <div style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid #2563EB33', background: '#2563EB0D', color: 'var(--c-text-2)', fontSize: 11, lineHeight: 1.5 }}>
-                <strong style={{ color: '#2563EB' }}>Kostenloser Workflow:</strong> Prompt kopieren → in deinem ChatGPT-Plus-Konto oder Codex im Terminal ausführen → die fertige Datei anschließend in den gewählten LehrerMaps-Ordner hochladen.
+                <strong style={{ color: ink('#2563EB') }}>Kostenloser Workflow:</strong> Prompt kopieren → in deinem ChatGPT-Plus-Konto oder Codex im Terminal ausführen → die fertige Datei anschließend in den gewählten LehrerMaps-Ordner hochladen.
               </div>
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--c-text-2)', display: 'block', marginBottom: 5, letterSpacing: 0.4 }}>BESCHREIBE DAS ARBEITSBLATT *</label>
@@ -449,7 +450,7 @@ export default function WorksheetGenerator({ onClose, onOpenTerminal, onSaveMate
 function Stat({ label, value, accent }) {
   return (
     <div style={{ textAlign: 'center', minWidth: 56 }}>
-      <div style={{ fontSize: 16, fontWeight: 700, color: accent, fontVariantNumeric: 'tabular-nums', letterSpacing: -0.5 }}>{value}</div>
+      <div style={{ fontSize: 16, fontWeight: 700, color: ink(accent), fontVariantNumeric: 'tabular-nums', letterSpacing: -0.5 }}>{value}</div>
       <div style={{ fontSize: 10, color: 'var(--c-text-3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
     </div>
   );

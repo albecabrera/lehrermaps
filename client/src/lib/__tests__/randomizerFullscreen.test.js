@@ -68,7 +68,8 @@ test('renders the fallback through a body portal above the randomizer modal', as
   const componentPath = fileURLToPath(new URL('../../components/HeaderRandomizer.jsx', import.meta.url));
   const appPath = fileURLToPath(new URL('../../pages/App.jsx', import.meta.url));
   const cssPath = fileURLToPath(new URL('../../index.css', import.meta.url));
-  const [component, app, css] = await Promise.all([readFile(componentPath, 'utf8'), readFile(appPath, 'utf8'), readFile(cssPath, 'utf8')]);
+  const navigationPath = fileURLToPath(new URL('../../components/MobileNav.jsx', import.meta.url));
+  const [component, app, css, navigation] = await Promise.all([readFile(componentPath, 'utf8'), readFile(appPath, 'utf8'), readFile(cssPath, 'utf8'), readFile(navigationPath, 'utf8')]);
 
   assert.match(component, /createPortal\(<section ref=\{displayRef\}/);
   assert.match(component, /<\/section>, document\.body\)}/);
@@ -76,7 +77,13 @@ test('renders the fallback through a body portal above the randomizer modal', as
   assert.match(css, /\.lm-header-randomizer-display \{[^}]*z-index:6000/);
   assert.match(css, /height: 100dvh/);
   assert.match(css, /safe-area-inset-top/);
-  assert.match(app, /className="lm-phone-randomizer-trigger"/);
-  assert.match(app, /setRandomizerOpenRequest\(\(request\) => request \+ 1\)/);
-  assert.equal((app.match(/<HeaderRandomizer\b/g) || []).length, 1, 'the mobile trigger must reuse the single HeaderRandomizer instance');
+  const launchHandler = /onRandomizer=\{\(\) => setRandomizerOpenRequest\(\(request\) => request \+ 1\)\}/;
+  assert.match(app, /const \[randomizerOpenRequest, setRandomizerOpenRequest\] = useState\(0\)/);
+  assert.match(app, /<HeaderRandomizer openRequest=\{randomizerOpenRequest\} showTrigger=\{false\}/);
+  assert.equal((app.match(/<HeaderRandomizer\b/g) || []).length, 1, 'all launchers must reuse one fullscreen-capable randomizer');
+  assert.match(app.match(/className="lm-topbar-tools"[\s\S]*?<\/div>/)?.[0] || '', launchHandler, 'desktop tools launch the shared instance');
+  assert.match(app.match(/className="lm-tablet-sidebar-tools"[\s\S]*?<\/div>/)?.[0] || '', launchHandler, 'tablet tools launch the shared instance');
+  assert.match(app.match(/<MobileMoreSheet\b[\s\S]*?\/>/)?.[0] || '', launchHandler, 'phone navigation launches the shared instance');
+  assert.match(navigation, /role="menuitem"[^>]*aria-label="Zufallsgenerator"[^>]*onClick=\{\(\) => selectItem\(onRandomizer\)\}/);
+  assert.match(navigation, /<WorkspaceToolsMenu onRandomizer=\{onRandomizer\}[^>]*\bmobile\s*\/>/, 'phone navigation forwards its launcher into the tools menu');
 });

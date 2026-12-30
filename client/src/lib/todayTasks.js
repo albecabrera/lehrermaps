@@ -21,6 +21,16 @@ export function normalizeTodayTasks(value) {
   }).slice(0, 20);
 }
 
+/** Moves a card to the target slot without changing its content. */
+export function moveTodayTask(tasks, sourceId, targetId) {
+  const from = tasks.findIndex(task => task.id === sourceId);
+  const to = tasks.findIndex(task => task.id === targetId);
+  if (from < 0 || to < 0 || from === to) return tasks;
+  const next = [...tasks];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}
+
 /** Keeps each completion group in its existing order. */
 export function orderTasksByCompletion(tasks) {
   const normalized = normalizeTodayTasks(tasks);

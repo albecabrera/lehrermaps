@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { searchGlobal } from '../lib/api';
 import { SUBJECTS, detectKind } from '../constants/structure';
 import FileBadge from './FileBadge';
@@ -155,7 +155,7 @@ export default function GlobalSearch({ open, onClose, onNavigate }) {
       }}
     >
       <div
-        className="lm-modal-surface"
+        className="lm-modal-surface lm-search-dialog"
         role="dialog"
         aria-modal="true"
         aria-label="Globale Suche"

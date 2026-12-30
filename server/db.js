@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { authSchema } from './lib/passwordAuth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Resolve configuration relative to the server directory, rather than the
@@ -71,17 +72,23 @@ pool.end = () => database.close();
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY, subject TEXT NOT NULL, group_name TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, is_favorite INTEGER NOT NULL DEFAULT 0, due_at TEXT, parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE, color TEXT, is_archived INTEGER NOT NULL DEFAULT 0, is_internal INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-  `CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE, original_name TEXT NOT NULL, stored_name TEXT NOT NULL, mime_type TEXT, size_bytes INTEGER, uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, timer_minutes INTEGER, is_shared INTEGER NOT NULL DEFAULT 0, due_at TEXT, is_public INTEGER NOT NULL DEFAULT 0, public_token TEXT, material_role TEXT NOT NULL DEFAULT 'other', version_group_id TEXT, version_number INTEGER NOT NULL DEFAULT 1, is_current_version INTEGER NOT NULL DEFAULT 1)`,
+  `CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE, original_name TEXT NOT NULL, title TEXT, stored_name TEXT NOT NULL, mime_type TEXT, size_bytes INTEGER, uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, timer_minutes INTEGER, is_shared INTEGER NOT NULL DEFAULT 0, due_at TEXT, is_public INTEGER NOT NULL DEFAULT 0, public_token TEXT, material_role TEXT NOT NULL DEFAULT 'other', version_group_id TEXT, version_number INTEGER NOT NULL DEFAULT 1, is_current_version INTEGER NOT NULL DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE, title TEXT NOT NULL, url TEXT NOT NULL, is_shared INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS file_edit_copies (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, copy_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL DEFAULT 1, data TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS hub_contacts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, category TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', class_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', is_favorite INTEGER NOT NULL DEFAULT 0, last_used_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS hub_vault_items (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, ciphertext TEXT NOT NULL, iv TEXT NOT NULL, salt TEXT NOT NULL, kdf_iterations INTEGER NOT NULL DEFAULT 210000, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS hub_documents (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', current_version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS hub_document_versions (id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES hub_documents(id) ON DELETE CASCADE, version_number INTEGER NOT NULL, stored_name TEXT NOT NULL UNIQUE, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(document_id, version_number))`,
+  `CREATE TABLE IF NOT EXISTS quick_access_items (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL CHECK (category IN ('ucs', 'anton', 'swimming')), description TEXT NOT NULL DEFAULT '', school_class TEXT NOT NULL DEFAULT '', school_year TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', original_name TEXT NOT NULL, stored_name TEXT NOT NULL UNIQUE, file_type TEXT NOT NULL, is_favorite INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_opened_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS ipad_station_pins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, station_name TEXT NOT NULL, school_year_group TEXT NOT NULL, encrypted_pin TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS today_dashboard_tasks (user_id INTEGER PRIMARY KEY, tasks_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS today_dashboard_notes (user_id INTEGER NOT NULL, note_date TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, note_date))`,
   `CREATE TABLE IF NOT EXISTS bug_checklists (user_id INTEGER PRIMARY KEY, items_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS brainstorming_boards (user_id INTEGER PRIMARY KEY, board_json TEXT NOT NULL DEFAULT '{"cards":[],"connections":[]}', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS app_preferences (user_id INTEGER PRIMARY KEY, app_rail_order_json TEXT NOT NULL DEFAULT '[]', randomizer_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS sidebar_app_placements (user_id INTEGER NOT NULL, app_key TEXT NOT NULL, section TEXT NOT NULL CHECK(section IN ('schule', 'mathematik', 'informatik', 'spanisch', 'sport')), PRIMARY KEY (user_id, app_key))`,
+  `CREATE TABLE IF NOT EXISTS sidebar_apps (user_id INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, id))`,
   `CREATE TABLE IF NOT EXISTS randomizer_rosters (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'class', last_groups_json TEXT NOT NULL DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS randomizer_students (id INTEGER PRIMARY KEY, roster_id INTEGER NOT NULL REFERENCES randomizer_rosters(id) ON DELETE CASCADE, name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS user_backups (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -105,6 +112,29 @@ function parseScheduleJson(data) {
 
 export async function initSchema() {
   for (const statement of schema) database.exec(statement);
+  // SQLite cannot widen a CHECK constraint in place. Copy existing assignments
+  // atomically; failed upgrades roll back without losing placements.
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const placementsSchema = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sidebar_app_placements'").get().sql;
+    if (!placementsSchema.includes("'mathematik'")) {
+      database.exec(`
+        CREATE TABLE sidebar_app_placements_upgrade (user_id INTEGER NOT NULL, app_key TEXT NOT NULL, section TEXT NOT NULL CHECK(section IN ('schule', 'mathematik', 'informatik', 'spanisch', 'sport')), PRIMARY KEY (user_id, app_key));
+        INSERT INTO sidebar_app_placements_upgrade (user_id, app_key, section) SELECT user_id, app_key, section FROM sidebar_app_placements;
+        DROP TABLE sidebar_app_placements;
+        ALTER TABLE sidebar_app_placements_upgrade RENAME TO sidebar_app_placements;
+      `);
+    }
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+  database.exec(authSchema);
+  const fileColumns = database.prepare('PRAGMA table_info(files)').all();
+  if (!fileColumns.some((column) => column.name === 'title')) {
+    database.exec('ALTER TABLE files ADD COLUMN title TEXT');
+  }
   const preferenceColumns = database.prepare('PRAGMA table_info(app_preferences)').all();
   if (!preferenceColumns.some((column) => column.name === 'randomizer_json')) {
     database.exec("ALTER TABLE app_preferences ADD COLUMN randomizer_json TEXT NOT NULL DEFAULT '{}'");
@@ -214,7 +244,11 @@ export async function initSchema() {
     CREATE UNIQUE INDEX IF NOT EXISTS schedule_user_unique ON schedule(user_id);
     CREATE INDEX IF NOT EXISTS user_backups_user_created ON user_backups(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS hub_contacts_user_category ON hub_contacts(user_id, category, is_favorite);
+    CREATE INDEX IF NOT EXISTS hub_vault_items_user_updated ON hub_vault_items(user_id, updated_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS hub_documents_user ON hub_documents(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS quick_access_items_user_recent ON quick_access_items(user_id, is_favorite DESC, last_opened_at DESC, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS quick_access_items_user_category ON quick_access_items(user_id, category);
+    CREATE INDEX IF NOT EXISTS ipad_station_pins_user_station ON ipad_station_pins(user_id, school_year_group, station_name);
     CREATE INDEX IF NOT EXISTS reflection_items_board_order ON reflection_items(board_id, sort_order, id);
     CREATE INDEX IF NOT EXISTS reflection_items_board_likes ON reflection_items(board_id, likes DESC, id);
   `);

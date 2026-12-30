@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { createReadStream, existsSync, symlinkSync, unlinkSync, mkdirSync, renameSync } from 'fs';
-import { copyFile, unlink, mkdir, stat, readFile, writeFile, rm } from 'fs/promises';
+import { copyFile, unlink, mkdir, stat, rm } from 'fs/promises';
 import os from 'os';
 import { exec, execFile } from 'child_process';
 import { fileURLToPath } from 'url';
@@ -12,7 +12,8 @@ const require = createRequire(import.meta.url);
 const { ZipArchive } = require('archiver');
 import pool from '../db.js';
 import auth, { teacherOnly } from '../middleware/auth.js';
-import { safeFileName, validateDeclaredMime, validateFileContent } from '../lib/fileValidation.js';
+import { safeFileName, validateDeclaredMime } from '../lib/fileValidation.js';
+import { MAX_UPLOAD_BYTES, DOWNLOAD_ONLY_MIME, isDownloadOnly, isKlausurplanStore, browserFileName, validateStoredContent } from '../lib/klausurplanUpload.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Tests can provide an isolated storage root without changing production's
@@ -64,16 +65,12 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 300 * 1024 * 1024 },
-  // The destination folder decides whether strict content validation applies.
-  // This keeps normal material protected while allowing Druckfertig to hold
-  // any printable/exportable format the browser or operating system provides.
+  // Multer treats its boundary as exclusive; enforce the inclusive limit below.
+  limits: { fileSize: MAX_UPLOAD_BYTES + 1 },
+  // Only the existing Druckfertig store and internal Klausurplan allow any type.
   fileFilter: (_, file, cb) => cb(null, true),
 });
-const editUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 300 * 1024 * 1024 },
-});
+const editUpload = upload;
 
 const router = Router();
 
@@ -104,6 +101,7 @@ router.get('/open/:id', async (req, res) => {
     if (req.user?.role !== 'lehrer') return res.status(403).json({ error: 'Nicht erlaubt' });
     const file = await readableFile(req.params.id);
     if (!file) return res.status(404).json({ error: 'Nicht gefunden' });
+    if (isDownloadOnly(file)) return res.status(415).json({ error: 'Nur als Download verfügbar' });
     const filePath = path.join(UPLOADS_DIR, file.stored_name);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'Datei nicht auf Disk' });
 
@@ -140,6 +138,7 @@ router.get('/preview/:id', async (req, res) => {
     const file = await readableFile(req.params.id);
     if (!file) return res.status(404).json({ error: 'Nicht gefunden' });
 
+    if (isDownloadOnly(file)) return res.status(415).json({ error: 'Nur als Download verfügbar' });
     const ext = file.original_name.split('.').pop().toLowerCase();
     if (!CONVERTIBLE_EXTS.has(ext)) return res.status(415).json({ error: 'Nicht konvertierbar' });
 
@@ -173,8 +172,9 @@ router.get('/view/:id', async (req, res) => {
     if (!file) return res.status(404).json({ error: 'Datei nicht gefunden' });
     const filePath = path.join(UPLOADS_DIR, file.stored_name);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'Datei nicht auf Disk' });
-    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.original_name)}`);
-    res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `${isDownloadOnly(file) ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.original_name)}`);
+    res.setHeader('Content-Type', isDownloadOnly(file) ? 'application/octet-stream' : file.mime_type || 'application/octet-stream');
     createReadStream(filePath).pipe(res);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -189,7 +189,8 @@ router.get('/download/:id', async (req, res) => {
     if (!existsSync(filePath)) return res.status(404).json({ error: 'Datei nicht auf Disk' });
 
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.original_name)}`);
-    res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Type', isDownloadOnly(file) ? 'application/octet-stream' : file.mime_type || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     createReadStream(filePath).pipe(res);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -399,16 +400,21 @@ router.post('/upload', teacherOnly, upload.single('file'), async (req, res) => {
   if (!folder_id) { await rm(req.file.path, { force: true }); return res.status(400).json({ error: 'folder_id fehlt' }); }
 
   try {
-    const [folders] = await pool.execute('SELECT id, subject, name FROM folders WHERE id = ? AND is_archived = 0', [folder_id]);
+    const [folders] = await pool.execute('SELECT id, subject, name, is_internal FROM folders WHERE id = ? AND is_archived = 0', [folder_id]);
     if (!folders.length) { await rm(req.file.path, { force: true }); return res.status(404).json({ error: 'Zielordner nicht gefunden' }); }
     const printReady = folders[0].subject === 'system' && folders[0].name === 'Druckfertig';
-    const originalName = printReady ? safeFileName(req.file.originalname) : req.file.originalname;
+    const klausurplan = isKlausurplanStore(folders[0]);
+    if (req.file.size > MAX_UPLOAD_BYTES) {
+      await rm(req.file.path, { force: true });
+      return res.status(413).json({ error: 'Datei zu groß — max. 300 MB' });
+    }
+    const originalName = klausurplan ? browserFileName(req.file.originalname) : printReady ? safeFileName(req.file.originalname) : req.file.originalname;
     if (!originalName || originalName.length > 255) {
       await rm(req.file.path, { force: true });
       return res.status(400).json({ error: 'Ungültiger Dateiname' });
     }
-    if (!printReady) {
-      validateFileContent(originalName, await readFile(req.file.path));
+    if (!printReady && !klausurplan) {
+      await validateStoredContent(originalName, req.file.path);
       validateDeclaredMime(originalName, req.file.mimetype);
     }
     const finalPath = path.join(UPLOADS_DIR, req.file.filename);
@@ -417,7 +423,7 @@ router.post('/upload', teacherOnly, upload.single('file'), async (req, res) => {
     try {
       [result] = await pool.execute(
         'INSERT INTO files (folder_id, original_name, stored_name, mime_type, size_bytes, version_group_id) VALUES (?, ?, ?, ?, ?, ?)',
-        [folder_id, originalName, req.file.filename, req.file.mimetype || 'application/octet-stream', req.file.size, randomUUID().replace(/-/g, '')]
+        [folder_id, originalName, req.file.filename, klausurplan ? DOWNLOAD_ONLY_MIME : req.file.mimetype || 'application/octet-stream', req.file.size, randomUUID().replace(/-/g, '')]
       );
     } catch (error) {
       await rm(finalPath, { force: true });
@@ -495,7 +501,8 @@ router.get('/:id/edit-copy/download', async (req, res) => {
     const copyPath = path.join(EDITS_DIR, copies[0].copy_name);
     if (!existsSync(copyPath)) return res.status(404).json({ error: 'Arbeitskopie nicht auf Disk' });
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.original_name)}`);
-    res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Type', isDownloadOnly(file) ? 'application/octet-stream' : file.mime_type || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     createReadStream(copyPath).pipe(res);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -503,7 +510,7 @@ router.get('/:id/edit-copy/download', async (req, res) => {
 });
 
 router.post('/:id/versions/commit', teacherOnly, editUpload.single('file'), async (req, res) => {
-  let stagedPath;
+  let stagedPath = req.file?.path;
   let finalPath;
   try {
     const file = await getFileById(req.params.id);
@@ -513,21 +520,21 @@ router.post('/:id/versions/commit', teacherOnly, editUpload.single('file'), asyn
 
     let size;
     const storedName = randomUUID();
-    stagedPath = path.join(STAGING_DIR, storedName);
-    let content;
+    stagedPath ||= path.join(STAGING_DIR, storedName);
     if (req.file) {
       size = req.file.size;
-      content = req.file.buffer;
-      validateFileContent(file.original_name, content);
-      validateDeclaredMime(file.original_name, req.file.mimetype);
-      await writeFile(stagedPath, content, { flag: 'wx' });
+      if (size > MAX_UPLOAD_BYTES) return res.status(413).json({ error: 'Datei zu groß — max. 300 MB' });
+      if (!isDownloadOnly(file)) {
+        await validateStoredContent(file.original_name, stagedPath);
+        validateDeclaredMime(file.original_name, req.file.mimetype);
+      }
     } else {
       const copyPath = path.join(EDITS_DIR, copies[0].copy_name);
       if (!existsSync(copyPath)) return res.status(404).json({ error: 'Arbeitskopie nicht auf Disk' });
       const info = await stat(copyPath);
       size = info.size;
-      content = await readFile(copyPath);
-      validateFileContent(file.original_name, content);
+      if (size > MAX_UPLOAD_BYTES) return res.status(413).json({ error: 'Datei zu groß — max. 300 MB' });
+      if (!isDownloadOnly(file)) await validateStoredContent(file.original_name, copyPath);
       await copyFile(copyPath, stagedPath);
     }
     finalPath = path.join(UPLOADS_DIR, storedName);
@@ -535,9 +542,9 @@ router.post('/:id/versions/commit', teacherOnly, editUpload.single('file'), asyn
       const [[{ nextVersion }]] = connection.execute('SELECT COALESCE(MAX(version_number), 0) + 1 AS nextVersion FROM files WHERE version_group_id = ?', [file.version_group_id]);
       connection.execute('UPDATE files SET is_current_version = 0 WHERE version_group_id = ?', [file.version_group_id]);
       const [inserted] = connection.execute(
-        `INSERT INTO files (folder_id, original_name, stored_name, mime_type, size_bytes, material_role, version_group_id, version_number, is_current_version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-        [file.folder_id, file.original_name, storedName, file.mime_type, size, file.material_role || 'other', file.version_group_id, nextVersion]
+        `INSERT INTO files (folder_id, original_name, title, stored_name, mime_type, size_bytes, material_role, version_group_id, version_number, is_current_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        [file.folder_id, file.original_name, file.title, storedName, file.mime_type, size, file.material_role || 'other', file.version_group_id, nextVersion]
       );
       if (copies.length) connection.execute('DELETE FROM file_edit_copies WHERE id = ?', [copies[0].id]);
       renameSync(stagedPath, finalPath);
@@ -550,15 +557,21 @@ router.post('/:id/versions/commit', teacherOnly, editUpload.single('file'), asyn
     if (stagedPath) await rm(stagedPath, { force: true }).catch(() => {});
     if (finalPath) await rm(finalPath, { force: true }).catch(() => {});
     res.status(/nicht erlaubt|stimmt nicht|Dateiname|Tippfehler|Dateigröße/.test(e.message) ? 400 : 500).json({ error: e.message });
+  } finally {
+    if (stagedPath) await rm(stagedPath, { force: true }).catch(() => {});
   }
 });
 
 router.put('/:id', teacherOnly, async (req, res) => {
-  const { original_name, folder_id, material_role } = req.body;
+  const { original_name, folder_id, material_role, title } = req.body;
+  const hasTitle = Object.hasOwn(req.body, 'title');
+  if (hasTitle && (typeof title !== 'string' || !title.trim() || title.length > 240 || /[\u0000-\u001f\u007f-\u009f]/.test(title))) {
+    return res.status(400).json({ error: 'Ungültiger Dokumenttitel: 1 bis 240 Zeichen, keine Steuerzeichen.' });
+  }
   const hasRole = typeof material_role === 'string' && MATERIAL_ROLES.has(material_role);
   const hasName = typeof original_name === 'string' && original_name.trim();
   const hasFolder = Number.isInteger(Number(folder_id)) && Number(folder_id) > 0;
-  if (!hasName && !hasFolder && !hasRole) {
+  if (!hasName && !hasFolder && !hasRole && !hasTitle) {
     return res.status(400).json({ error: 'original_name, folder_id oder material_role erforderlich' });
   }
   try {
@@ -572,6 +585,9 @@ router.put('/:id', teacherOnly, async (req, res) => {
       const [target] = await pool.execute('SELECT id FROM folders WHERE id = ? LIMIT 1', [Number(folder_id)]);
       if (!target.length) return res.status(404).json({ error: 'Zielordner nicht gefunden' });
       await pool.execute('UPDATE files SET folder_id = ? WHERE id = ?', [Number(folder_id), req.params.id]);
+    }
+    if (hasTitle) {
+      await pool.execute('UPDATE files SET title = ? WHERE id = ?', [title.trim(), req.params.id]);
     }
     const [rows] = await pool.execute('SELECT * FROM files WHERE id = ?', [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Datei nicht gefunden' });
@@ -591,6 +607,8 @@ router.delete('/:id', teacherOnly, async (req, res) => {
       const pdfPath = path.join(PREVIEWS_DIR, `${stored_name}.pdf`);
       const [copies] = await pool.execute('SELECT copy_name FROM file_edit_copies WHERE file_id = ?', [req.params.id]);
       const paths = [filePath, pdfPath, ...copies.map((copy) => path.join(EDITS_DIR, copy.copy_name))];
+      // Temporary staging may have been cleaned up since router initialization.
+      await mkdir(STAGING_DIR, { recursive: true });
       for (const source of paths) if (existsSync(source)) {
         const target = path.join(STAGING_DIR, `.delete-${randomUUID()}`);
         renameSync(source, target);

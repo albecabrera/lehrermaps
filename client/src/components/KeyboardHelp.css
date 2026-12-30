@@ -1,0 +1,68 @@
+.lm-shortcut-studio {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  z-index: 1300;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  overscroll-behavior: contain;
+}
+.lm-shortcut-studio *, .lm-shortcut-studio *::before, .lm-shortcut-studio *::after { box-sizing: border-box; }
+.lm-shortcut-layout { max-width: 1440px; margin: auto; padding: 48px; }
+.lm-shortcut-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.lm-shortcut-header h1 { font-size: clamp(34px, 4vw, 56px); line-height: 1.06; letter-spacing: -.045em; margin: 14px 0 20px; font-weight: 800; }
+.lm-shortcut-header p { color: var(--c-text-2); margin: 0; line-height: 1.6; }
+.lm-shortcut-header .lm-shortcut-eyebrow { color: var(--c-accent); font-size: 12px; font-weight: 750; letter-spacing: .1em; }
+.lm-shortcut-studio button, .lm-shortcut-studio input {
+  min-height: var(--touch-target, 44px);
+  border: 1px solid var(--c-control-border);
+  border-radius: var(--radius-md, 12px);
+  padding: 10px 16px;
+  color: var(--c-text);
+  background: var(--c-surface);
+  font: inherit;
+}
+.lm-shortcut-studio button { cursor: pointer; font-size: 14px; font-weight: 650; }
+.lm-shortcut-studio button:hover { background: var(--c-accent-soft); }
+.lm-shortcut-studio :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 3px; }
+.lm-shortcut-header > button { flex-shrink: 0; }
+.lm-shortcut-header > button span { margin-left: 8px; font-size: 22px; }
+.lm-shortcut-filters { margin: 32px 0 18px; }
+.lm-shortcut-filters input { width: 100%; font-size: 17px; padding: 18px 20px; box-shadow: var(--shadow-sm); }
+.lm-shortcut-filters nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.lm-shortcut-filters button[aria-pressed='true'], .lm-shortcut-studio .lm-shortcut-save { background: var(--c-action-bg); color: var(--c-action-text); }
+.lm-shortcut-local { font-size: 13px; line-height: 1.7; color: var(--c-text-2); max-width: 900px; margin: 18px 0 32px; }
+.lm-shortcut-group { margin: 32px 0; }
+.lm-shortcut-group > h2 { font-size: 20px; letter-spacing: -.02em; margin: 0 0 18px; }
+.lm-shortcut-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.lm-shortcut-card { min-width: 0; padding: 26px; border: 1px solid var(--c-border); border-radius: var(--radius-xl, 24px); background: var(--c-surface-elevated); box-shadow: var(--shadow-sm); }
+.lm-shortcut-tag { color: var(--c-accent); font-size: 12px; font-weight: 650; line-height: 1.5; }
+.lm-shortcut-card h3 { font-size: 17px; line-height: 1.45; font-weight: 700; margin: 10px 0 18px; overflow-wrap: anywhere; }
+.lm-shortcut-card kbd { display: block; width: fit-content; max-width: 100%; font-family: inherit; font-size: 24px; font-weight: 650; line-height: 1.5; padding: 12px 14px; border: 1px solid var(--c-control-border); border-bottom-width: 4px; border-radius: var(--radius-md, 12px); background: var(--c-surface-2); box-shadow: var(--shadow-sm); overflow-wrap: anywhere; margin: 0 0 22px; }
+.lm-shortcut-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lm-shortcut-actions button { font-size: 13px; padding: 9px 12px; }
+.lm-shortcut-card.is-recording { border-color: var(--c-accent); box-shadow: 0 0 0 2px var(--c-accent-soft), var(--shadow-sm); }
+.lm-shortcut-editor label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.lm-shortcut-editor input { width: 100%; min-width: 0; font-weight: 700; background: var(--c-accent-soft); }
+.lm-shortcut-editor p { font-size: 12px; line-height: 1.6; color: var(--c-text-2); }
+.lm-shortcut-editor .lm-shortcut-warning { padding: 12px; border-radius: var(--radius-md, 12px); border: 1px solid var(--c-danger-border); background: var(--c-danger-bg); color: var(--c-danger-text); }
+.lm-shortcut-empty { padding: 64px 0; text-align: center; color: var(--c-text-2); }
+@media (max-width: 1050px) { .lm-shortcut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .lm-shortcut-layout { padding: 24px 18px; }
+  .lm-shortcut-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .lm-shortcut-header { gap: 10px; }
+  .lm-shortcut-header h1 { font-size: 34px; }
+  .lm-shortcut-header .lm-shortcut-eyebrow { font-size: 10px; }
+  .lm-shortcut-header > button { padding: 8px 10px; }
+  .lm-shortcut-card { padding: 24px; }
+}

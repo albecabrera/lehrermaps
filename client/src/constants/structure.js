@@ -53,9 +53,9 @@ export function fileKindColor(kind) {
     doc:      '#2563EB',
     text:     '#475569',
     markdown: '#0F766E',
-    slide:    '#EA580C',
-    sheet:    '#16A34A',
-    img:      '#D97706',
+    slide:    '#C2410C',
+    sheet:    '#15803D',
+    img:      '#B45309',
     audio:    '#DB2777',
     video:    '#7C3AED',
     archive:  '#92400E',
@@ -80,6 +80,21 @@ export function fileKindName(kind) {
 }
 
 export const SUBJECTS = [
+  {
+    id: 'mathematik', name: 'Mathematik', short: 'MA',
+    color: '#7C3AED', colorSoft: '#EDE4FF', colorDark: '#5B21B6',
+    groups: [
+      { id: 'ma-6', name: 'Klasse 6' },
+      { id: 'ma-7', name: 'Klasse 7' },
+      { id: 'ma-8', name: 'Klasse 8' },
+      { id: 'ma-9', name: 'Klasse 9' },
+      { id: 'ma-10', name: 'Klasse 10' },
+      { id: 'ma-ef', name: 'EF' },
+      { id: 'ma-q1', name: 'Q1' },
+      { id: 'ma-q2', name: 'Q2' },
+      { id: 'ma-gem', name: 'Gemeinsame Ressourcen' },
+    ],
+  },
   {
     id: 'spanisch', name: 'Spanisch', short: 'ES',
     color: '#E8472A', colorSoft: '#FCE5DE', colorDark: '#B82E13',

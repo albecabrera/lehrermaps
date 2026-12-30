@@ -1,0 +1,66 @@
+/* Bild und Canvas sind quadratisch und deckungsgleich; der offene Deckel darf
+   ueber den jeweiligen Rahmen hinausragen. */
+.lm-reflection-model { position: absolute; display: block; aspect-ratio: 1; pointer-events: none; }
+.lm-reflection-model > img,
+.lm-reflection-model > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; }
+.lm-reflection-model.is-ready > img { visibility: hidden; }
+.lm-reflection-model::before {
+  position: absolute; left: 12%; bottom: 13%; width: 78%; height: 13%; content: '';
+  border-radius: 50%; background: radial-gradient(closest-side, rgba(7, 26, 47, .3), transparent);
+}
+.lm-reflection-model--muellkorb::before { left: 24%; bottom: 9%; width: 54%; }
+
+/* Spaltenkopf der Tafel */
+.lm-reflection-column-icon { position: relative; }
+.lm-reflection-column-icon .lm-reflection-model--koffer { left: -15%; top: -27.5%; width: 125%; }
+.lm-reflection-column-icon .lm-reflection-model--muellkorb { left: -22.5%; top: -41%; width: 145%; }
+
+/* Praesentation */
+.lm-reflection-destination,
+.lm-reflection-suitcase-scene,
+.lm-reflection-trash-scene {
+  position: relative; width: min(500px, 72vw); height: clamp(180px, min(30vw, 40vh), 340px);
+  margin-top: clamp(26px, 5vh, 52px);
+}
+.lm-reflection-destination .lm-reflection-model,
+.lm-reflection-suitcase-scene .lm-reflection-model,
+.lm-reflection-trash-scene .lm-reflection-model { left: 50%; bottom: -20%; height: 136%; transform: translateX(-50%); }
+.lm-reflection-suitcase-scene { margin-top: clamp(56px, 15vh, 160px); }
+.lm-reflection-presentation-intro .lm-reflection-destination {
+  width: min(300px, 34vw); height: clamp(150px, min(22vw, 34vh), 270px); margin: 0; pointer-events: auto;
+}
+
+.lm-reflection-presentation-sentence--suitcase {
+  position: absolute; z-index: 3; top: 50%; left: 50%; width: min(92%, 1000px); padding: .24em .45em;
+  border-radius: .3em; background: color-mix(in srgb, var(--c-surface) 90%, transparent);
+  box-shadow: 0 5px 15px rgba(7, 26, 47, .16); opacity: 0; transform: translate(-50%, -50%) scale(.72);
+  animation: lm-reflection-suitcase-text-emerge 650ms 1420ms var(--motion-ease, cubic-bezier(.22, 1, .36, 1)) forwards;
+}
+@keyframes lm-reflection-suitcase-text-emerge {
+  from { top: 50%; opacity: 0; transform: translate(-50%, -50%) scale(.72); }
+  18% { opacity: 1; }
+  to { top: 20%; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Der Satz schwebt ueber dem Korb und wird zu der Papierkugel, die hineinfaellt. */
+.lm-reflection-trash-scene .lm-reflection-presentation-sentence {
+  position: absolute; z-index: 4; bottom: 58%; left: 50%; width: max-content; max-width: min(92vw, 760px); padding: .24em .45em;
+  border-radius: .3em; background: color-mix(in srgb, var(--c-surface) 90%, transparent);
+  box-shadow: 0 5px 15px rgba(7, 26, 47, .16); font-size: clamp(24px, 4vw, 58px); transform: translateX(-50%);
+  animation: lm-reflection-trash-drop 650ms var(--motion-ease, cubic-bezier(.22, 1, .36, 1)) both,
+    lm-reflection-crumple 320ms 2900ms cubic-bezier(.5, 0, .8, .4) forwards;
+}
+@keyframes lm-reflection-trash-drop { from { opacity: 0; transform: translate(-50%, -140px) rotate(-3deg); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes lm-reflection-crumple {
+  from { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  70% { opacity: 1; }
+  to { opacity: 0; transform: translate(-50%, 0) scale(.08) rotate(14deg); }
+}
+@media (max-width: 700px) {
+  .lm-reflection-presentation-intro .lm-reflection-destination { width: min(260px, 42vw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-reflection-presentation-sentence--suitcase,
+  .lm-reflection-trash-scene .lm-reflection-presentation-sentence { animation: none !important; }
+  .lm-reflection-presentation-sentence--suitcase { top: 20%; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}

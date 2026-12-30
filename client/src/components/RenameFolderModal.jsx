@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { useLang } from '../contexts/LangContext';
 
 export default function RenameFolderModal({ folder, accent = '#E8472A', onClose, onSave }) {

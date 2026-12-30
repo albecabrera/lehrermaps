@@ -5,7 +5,8 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import jwt from 'jsonwebtoken';
+import teacherAuth from './lib/teacherAuth.js';
+import { authEvents } from './lib/passwordAuth.js';
 import { execFile } from 'child_process';
 import { Server as SocketIOServer } from 'socket.io';
 import pty from '@homebridge/node-pty-prebuilt-multiarch';
@@ -22,11 +23,16 @@ import documentAnnotationsRouter from './routes/documentAnnotations.js';
 import todayDashboardRouter from './routes/todayDashboard.js';
 import bugChecklistRouter from './routes/bugChecklist.js';
 import appPreferencesRouter from './routes/appPreferences.js';
+import brainstormingBoardRouter from './routes/brainstormingBoard.js';
 import backupsRouter from './routes/backups.js';
 import widgetRouter from './routes/widget.js';
 import reflectionBoardRouter from './routes/reflectionBoard.js';
 import teacherHubRouter from './routes/teacherHub.js';
-import shortLinksRouter from './routes/shortLinks.js';
+import quickAccessRouter from './routes/quickAccess.js';
+import offlineSnapshotRouter from './routes/offlineSnapshot.js';
+import contactsRouter from './routes/contacts.js';
+import shortLinksRouter, { resolveShortLink } from './routes/shortLinks.js';
+import nutritionRouter from './routes/nutrition.js';
 
 // Load the production configuration next to this module.  The service may be
 // started from the project root by a process manager, so relying on cwd would
@@ -44,7 +50,7 @@ const bindHost = process.env.BIND_HOST || (production ? '127.0.0.1' : '0.0.0.0')
 const terminalEnabled = !production && process.env.ENABLE_TERMINAL === 'true';
 
 if (production) {
-  const missing = ['JWT_SECRET', 'APP_PASSWORD'].filter((key) => !process.env[key] || process.env[key].length < (key === 'JWT_SECRET' ? 32 : 1));
+  const missing = ['JWT_SECRET', ...((await teacherAuth.credential().catch(() => null))?.hash ? [] : ['APP_PASSWORD'])].filter((key) => !process.env[key] || process.env[key].length < (key === 'JWT_SECRET' ? 32 : 1));
   if (missing.length) throw new Error(`Missing required production configuration: ${missing.join(', ')}`);
 } else if (!process.env.JWT_SECRET || !process.env.APP_PASSWORD) {
   console.warn('Using development authentication defaults. Set JWT_SECRET and APP_PASSWORD before deployment.');
@@ -89,17 +95,24 @@ app.get('/api/health', async (_, res) => {
 });
 
 app.use('/api', corsMiddleware);
+// Nutrition search is public and intentionally precedes the broad private
+// routers mounted under /api, which reject unauthenticated requests.
+app.use('/api/nutrition', nutritionRouter);
+app.use('/api/contacts', contactsRouter);
 // Projection screens are intentionally public: their random, expiring token is
 // the access capability. This must precede every router that installs auth
 // middleware on the /api mount.
 app.get('/api/display/:token', displaySession);
 // Short-link resolution is public; its creation endpoint applies teacher auth itself.
 app.use('/api', shortLinksRouter);
+// Public, compact URL for sharing. /api/s/:code remains backward-compatible.
+app.get('/s/:code', resolveShortLink);
 // A broad private router is mounted at /api below. Reserve the removed student
 // login path as a genuine missing resource instead of letting that middleware
 // turn it into an authentication response.
 app.all('/api/login-student', (_req, res) => res.status(404).json({ error: 'API route not found' }));
 app.use('/api', authRouter);
+app.use('/api', offlineSnapshotRouter);
 app.use('/api/folders', foldersRouter);
 app.use('/api/files', filesRouter);
 app.use('/api/links', linksRouter);
@@ -110,23 +123,25 @@ app.use('/api', documentAnnotationsRouter);
 app.use('/api', todayDashboardRouter);
 app.use('/api', bugChecklistRouter);
 app.use('/api', appPreferencesRouter);
+app.use('/api', brainstormingBoardRouter);
 app.use('/api/backups', backupsRouter);
 app.use('/api/widget', widgetRouter);
 app.use('/api', lessonSessionsRouter);
 app.use('/api', reflectionBoardRouter);
 app.use('/api/teacher-hub', teacherHubRouter);
+app.use('/api', quickAccessRouter);
 app.get('/display/:token', displayPage);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'API route not found' });
 });
 
-function requireLehrer(req, res, next) {
+async function requireLehrer(req, res, next) {
   try {
     const auth = req.headers.authorization || '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
     if (!token) return res.status(401).json({ error: 'Unauthorized' });
-    const payload = jwt.verify(token, process.env.JWT_SECRET || 'dev_secret');
+    const payload = await teacherAuth.verify(token);
     if (payload?.role !== 'lehrer') return res.status(403).json({ error: 'Forbidden' });
     req.user = payload;
     return next();
@@ -161,7 +176,7 @@ if (fs.existsSync(path.join(CLIENT_DIST, 'index.html'))) {
   // the Apache deployment when this same build is served directly by Node.
   app.use('/assets/icons', express.static(path.join(CLIENT_DIST, 'icons')));
   app.use((req, res, next) => {
-    if (['/', '/index.html', '/manifest.json', '/service-worker.js'].includes(req.path)) {
+    if (['/', '/index.html', '/manifest.json', '/service-worker.js'].includes(req.path.replace(/\/+$/, '').toLowerCase())) {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     }
     next();
@@ -185,13 +200,14 @@ const io = terminalEnabled ? new SocketIOServer(server, {
   },
 }) : null;
 
-if (io) io.use((socket, next) => {
+if (io) io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token || socket.handshake.query?.token;
     if (!token) return next(new Error('Missing token'));
-    const payload = jwt.verify(token, process.env.JWT_SECRET || 'dev_secret');
+    const payload = await teacherAuth.verify(token);
     if (payload?.role !== 'lehrer') return next(new Error('Forbidden'));
     socket.user = payload;
+    socket.sessionToken = token;
     return next();
   } catch {
     return next(new Error('Unauthorized'));
@@ -208,7 +224,14 @@ const SHELLS = [
   '/bin/sh',
 ].filter(Boolean).filter((sh, index, shells) => shells.indexOf(sh) === index && fs.existsSync(sh));
 
+authEvents.on('rotated', () => { if (io) io.disconnectSockets(true); });
+
 if (io) io.on('connection', (socket) => {
+  // Revalidate live packets as well as the handshake; rotation closes sessions.
+  socket.use(async (_packet, next) => {
+    try { await teacherAuth.verify(socket.sessionToken); next(); }
+    catch { socket.disconnect(true); next(new Error('Unauthorized')); }
+  });
   let term = null;
   for (const sh of SHELLS) {
     try {
@@ -236,6 +259,11 @@ if (io) io.on('connection', (socket) => {
 // ────────────────────────────────────────────────────────────────────────────
 
 app.use((err, req, res, _next) => {
+  // JSON parser errors may contain the raw request body; never log credentials.
+  if (['/api/login', '/api/auth/password'].includes(req.path.replace(/\/+$/, '').toLowerCase())) {
+    if (!res.headersSent) res.status(err.status || 500).json({ error: 'Ungültige Anfrage.' });
+    return;
+  }
   console.error(`[${req.method} ${req.originalUrl}]`, err);
   if (res.headersSent) return;
   res.status(err.statusCode || 500).json({

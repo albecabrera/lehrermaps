@@ -41,7 +41,7 @@ export default function Breadcrumb({ items, accent = '#E8472A' }) {
               }}>{item.label}</span>
             )}
             {!isLast && (
-              <span aria-hidden="true" style={{ color: 'var(--c-text-3)', opacity: 0.6 }}>›</span>
+              <span aria-hidden="true" style={{ color: 'var(--c-text-3)' }}>›</span>
             )}
           </span>
         );

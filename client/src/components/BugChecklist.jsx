@@ -1,8 +1,10 @@
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { useEffect, useRef, useState } from 'react';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { getBugChecklist, saveBugChecklist } from '../lib/api';
 import { usePendingSync } from '../lib/pendingSync';
+import useIsOnline from '../hooks/useIsOnline';
+import { isOfflineFallback } from '../lib/offlineSnapshot';
 
 const STORAGE_KEY = 'lehrermaps-bug-checklist';
 
@@ -47,10 +49,17 @@ export function BugChecklistIcon({ size = 16 }) {
 }
 
 export default function BugChecklist({ open, onClose, t }) {
-  const [items, setItems, sync, retrySync] = usePendingSync({
+  const online = useIsOnline();
+  const [staleOfflineSnapshot, setStaleOfflineSnapshot] = useState(false);
+  const readOnly = !online || staleOfflineSnapshot;
+  const [items, setItems, sync, retrySync, resetItemsAndRefresh] = usePendingSync({
     storageKey: `${STORAGE_KEY}:pending`, initialValue: [],
     enabled: open,
-    load: () => getBugChecklist().then((response) => response?.items),
+    load: async () => {
+      const response = await getBugChecklist();
+      setStaleOfflineSnapshot(isOfflineFallback(response));
+      return response?.items;
+    },
     save: saveBugChecklist, isBackendEmpty: (value) => value.length === 0, isValid: Array.isArray,
     normalizeValue: normalizeChecklistItems,
     confirm: (response, value) => JSON.stringify(response?.items) === JSON.stringify(value),
@@ -59,6 +68,14 @@ export default function BugChecklist({ open, onClose, t }) {
     clearLegacy: () => window.localStorage.removeItem(STORAGE_KEY),
     refreshInterval: 1_000,
   });
+  useEffect(() => {
+    const snapshotCleared = () => {
+      setStaleOfflineSnapshot(false);
+      resetItemsAndRefresh();
+    };
+    window.addEventListener('lm-offline-snapshot-cleared', snapshotCleared);
+    return () => window.removeEventListener('lm-offline-snapshot-cleared', snapshotCleared);
+  }, [resetItemsAndRefresh]);
   const hydrated = sync.hydrated;
   const inputRefs = useRef(new Map());
   const focusItemId = useRef(null);
@@ -87,12 +104,12 @@ export default function BugChecklist({ open, onClose, t }) {
   }, [open]);
 
   const changeItems = (updater) => {
-    if (!hydrated) return;
+    if (!hydrated || readOnly) return;
     setItems(updater(items));
   };
 
   const addItem = (index = items.length) => {
-    if (!hydrated) return;
+    if (!hydrated || readOnly) return;
     const item = createItem();
     focusItemId.current = item.id;
     changeItems((current) => [...current.slice(0, index), item, ...current.slice(index)]);
@@ -103,6 +120,7 @@ export default function BugChecklist({ open, onClose, t }) {
   )));
 
   const deleteItem = (id, index) => {
+    if (readOnly) return;
     const nextItem = items[index + 1] || items[index - 1];
     focusItemId.current = nextItem?.id || null;
     changeItems((current) => current.filter((item) => item.id !== id));
@@ -124,13 +142,13 @@ export default function BugChecklist({ open, onClose, t }) {
         <div className="lm-checklist-items" aria-label={t('bug_checklist.items_label')}>
           {items.length === 0 ? <p className="lm-checklist-empty">{t('bug_checklist.empty')}</p> : items.map((item, index) => (
             <div className="lm-checklist-item" key={item.id}>
-              <input className="lm-checklist-toggle" type="checkbox" disabled={!hydrated} checked={item.completed} onChange={() => updateItem(item.id, { completed: !item.completed })} aria-label={t(item.completed ? 'bug_checklist.reopen' : 'bug_checklist.toggle', { text: item.text || t('bug_checklist.untitled') })} />
-              <textarea ref={(node) => { if (node) inputRefs.current.set(item.id, node); else inputRefs.current.delete(item.id); }} className="lm-checklist-input" disabled={!hydrated} rows={1} value={item.text} onChange={(event) => updateItem(item.id, { text: event.target.value })} onInput={(event) => { event.currentTarget.style.height = 'auto'; event.currentTarget.style.height = `${event.currentTarget.scrollHeight}px`; }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addItem(index + 1); } }} aria-label={t('bug_checklist.item_label', { number: index + 1 })} placeholder={t('bug_checklist.placeholder')} />
-              <button className="lm-checklist-delete" type="button" disabled={!hydrated} onClick={() => deleteItem(item.id, index)} aria-label={t('bug_checklist.delete', { text: item.text || t('bug_checklist.untitled') })}><svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m-5.5 0 .6 9h5.8l.6-9M6.5 7v3.5M9.5 7v3.5" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
+              <input className="lm-checklist-toggle" type="checkbox" disabled={!hydrated || readOnly} checked={item.completed} onChange={() => updateItem(item.id, { completed: !item.completed })} aria-label={t(item.completed ? 'bug_checklist.reopen' : 'bug_checklist.toggle', { text: item.text || t('bug_checklist.untitled') })} />
+              <textarea ref={(node) => { if (node) inputRefs.current.set(item.id, node); else inputRefs.current.delete(item.id); }} className="lm-checklist-input" disabled={!hydrated || readOnly} rows={1} value={item.text} onChange={(event) => updateItem(item.id, { text: event.target.value })} onInput={(event) => { event.currentTarget.style.height = 'auto'; event.currentTarget.style.height = `${event.currentTarget.scrollHeight}px`; }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addItem(index + 1); } }} aria-label={t('bug_checklist.item_label', { number: index + 1 })} placeholder={t('bug_checklist.placeholder')} />
+              <button className="lm-checklist-delete" type="button" disabled={!hydrated || readOnly} onClick={() => deleteItem(item.id, index)} aria-label={t('bug_checklist.delete', { text: item.text || t('bug_checklist.untitled') })}><svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4m-5.5 0 .6 9h5.8l.6-9M6.5 7v3.5M9.5 7v3.5" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
             </div>
           ))}
         </div>
-        <footer className="lm-checklist-footer"><button className="lm-checklist-add" type="button" disabled={!hydrated} onClick={() => addItem()}><span aria-hidden="true">+</span> {t('bug_checklist.add')}</button><span>{sync.status === 'error' ? <span className="lm-checklist-sync-error" role="status">{t(sync.errorKind === 'rejected' ? 'bug_checklist.sync_rejected' : 'bug_checklist.sync_error')} <button type="button" onClick={retrySync} style={{ marginLeft: 6, border: 0, background: 'transparent', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>{t('bug_checklist.retry')}</button></span> : (sync.status === 'pending' ? t('bug_checklist.sync_pending') : t('bug_checklist.sync_saved'))}</span></footer>
+        <footer className="lm-checklist-footer"><button className="lm-checklist-add" type="button" disabled={!hydrated || readOnly} onClick={() => addItem()}><span aria-hidden="true">+</span> {t('bug_checklist.add')}</button><span>{readOnly ? 'Offline-Kopie · schreibgeschützt.' : sync.status === 'error' ? <span className="lm-checklist-sync-error" role="status">{t(sync.errorKind === 'rejected' ? 'bug_checklist.sync_rejected' : 'bug_checklist.sync_error')} <button type="button" disabled={readOnly} onClick={retrySync} style={{ marginLeft: 6, border: 0, background: 'transparent', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>{t('bug_checklist.retry')}</button></span> : (sync.status === 'pending' ? t('bug_checklist.sync_pending') : t('bug_checklist.sync_saved'))}</span></footer>
       </section>
     </div>,
     document.body,

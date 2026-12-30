@@ -19,6 +19,9 @@ DirectoryIndex index.html
   RewriteRule ^icons/(.*)$ assets/icons/$1 [L]
   # Plesk/Apache reverse proxy for the private Node backend.  The backend only
   # listens on loopback; public traffic reaches it exclusively through HTTPS.
+  # Compact public short links must be proxied before the SPA fallback, or
+  # Apache would serve index.html instead of the redirect response.
+  RewriteRule ^s/([A-Za-z0-9_-]+)$ http://127.0.0.1:3001/s/$1 [P,L,NE]
   RewriteRule ^api/?(.*)$ http://127.0.0.1:3001/api/$1 [P,L]
   RewriteCond %{REQUEST_URI} !^/api/
   RewriteCond %{REQUEST_URI} !^/ws(?:/|$)

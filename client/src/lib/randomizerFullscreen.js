@@ -1,3 +1,4 @@
+import { isWorkspaceFullscreen, requestWorkspaceFullscreen } from './workspaceSurface.js';
 export function requestNativeRandomizerFullscreen({ element, documentRef = document, onNative, onFallback }) {
   if (!element?.requestFullscreen) {
     onFallback?.();
@@ -7,9 +8,9 @@ export function requestNativeRandomizerFullscreen({ element, documentRef = docum
   try {
     // This call must remain synchronous with the user's click. Delaying it to a
     // timer or animation frame loses the browser's transient activation.
-    const request = element.requestFullscreen();
+    const request = documentRef === globalThis.document ? requestWorkspaceFullscreen(element) : element.requestFullscreen();
     Promise.resolve(request).then(() => {
-      if (documentRef.fullscreenElement === element) onNative?.();
+      if ((documentRef === globalThis.document ? isWorkspaceFullscreen(element) : documentRef.fullscreenElement === element)) onNative?.();
       else onFallback?.();
     }).catch(() => onFallback?.());
     return true;
@@ -20,7 +21,7 @@ export function requestNativeRandomizerFullscreen({ element, documentRef = docum
 }
 
 export async function exitNativeRandomizerFullscreen({ element, documentRef = document }) {
-  if (documentRef.fullscreenElement !== element || !documentRef.exitFullscreen) return false;
+  if (!(documentRef === globalThis.document ? isWorkspaceFullscreen(element) : documentRef.fullscreenElement === element) || !documentRef.exitFullscreen) return false;
   try {
     await documentRef.exitFullscreen();
     return true;

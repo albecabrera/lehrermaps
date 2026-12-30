@@ -1,3 +1,4 @@
+import { presentationOwnsInput } from '../lib/workspaceSurface';
 import { useEffect } from 'react';
 
 /**
@@ -12,6 +13,7 @@ export function useEscapeKey(enabled, onClose) {
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e) => {
+      if (presentationOwnsInput(e)) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose?.();

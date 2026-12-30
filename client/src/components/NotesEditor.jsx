@@ -1,3 +1,4 @@
+import { ink } from '../lib/ink';
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { useLang } from '../contexts/LangContext';
 
@@ -618,7 +619,7 @@ function ToolBtn({ children, onClick, title, active, accent }) {
       style={{
         width: 28, height: 26, border: active ? `1px solid ${accent}55` : '1px solid transparent',
         borderRadius: 5, background: active ? `${accent}18` : 'transparent',
-        color: active ? accent : 'var(--c-text-2)',
+        color: active ? ink(accent) : 'var(--c-text-2)',
         cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
         transition: 'background .1s',
       }}

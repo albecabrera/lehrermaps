@@ -18,14 +18,24 @@
     "test:short-links": "node --test client/src/lib/__tests__/shortLinkUrl.test.js server/lib/__tests__/shortLinks.test.js && node scripts/short-links-api.mjs",
     "test:bug-checklist": "node scripts/lehrermaps-bug-checklist-api.mjs",
     "test:pending-sync": "node scripts/lehrermaps-pending-sync.mjs",
+    "test:sidebar-sync": "node --test client/src/lib/__tests__/sidebarAppsSync.test.js server/lib/__tests__/sidebarAppsRoutes.test.js && node scripts/lehrermaps-sidebar-sync-e2e.mjs",
     "test:removed-features-migration": "node scripts/lehrermaps-removed-features-migration.mjs",
+    "test:phone-ui": "node scripts/lehrermaps-phone-ui.mjs",
     "test:responsive-launch": "node scripts/lehrermaps-responsive-launch.mjs",
     "test:dark-theme": "node scripts/lehrermaps-dark-theme-audit.mjs",
     "test:e2e:teaching": "node scripts/lehrermaps-teaching-e2e.mjs",
     "test:e2e:motion": "node scripts/lehrermaps-motion-e2e.mjs",
+    "test:e2e:welcome": "node scripts/lehrermaps-welcome-e2e.mjs",
     "test:e2e:responsive": "node scripts/lehrermaps-responsive-e2e.mjs",
     "test:e2e:reflection": "node scripts/lehrermaps-reflection-presentation-e2e.mjs",
-    "install:all": "npm install && npm install --prefix client && npm install --prefix server"
+    "install:all": "npm install && npm install --prefix client && npm install --prefix server",
+    "test:contacts": "node --test server/lib/__tests__/contacts.test.js server/lib/__tests__/contactsRoutes.test.js client/src/lib/__tests__/contactPhone.test.js",
+    "test:contacts:ui": "node scripts/lehrermaps-contacts-ui.mjs",
+    "test:presentify": "node --test client/src/lib/__tests__/presentify.test.js client/src/lib/__tests__/presentifyCapture.test.js client/src/lib/__tests__/workspaceSurface.test.js client/src/lib/__tests__/randomizerFullscreen.test.js",
+    "test:e2e:presentify": "node scripts/lehrermaps-presentify-e2e.mjs",
+    "test:password": "node --test server/lib/__tests__/passwordAuth.test.js server/lib/__tests__/passwordRoutes.test.js client/src/lib/__tests__/securityModal.test.js",
+    "test:e2e:password": "node scripts/lehrermaps-password-e2e.mjs",
+    "test:sidebar-focus": "node --test client/src/lib/__tests__/sidebarSections.test.js server/lib/__tests__/sidebarAppsRoutes.test.js && node scripts/lehrermaps-sidebar-focus-e2e.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

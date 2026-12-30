@@ -1,3 +1,6 @@
+import { ink } from '../lib/ink';
+import { openWebsite } from '../lib/websiteNavigation';
+import { presentationOwnsInput } from '../lib/workspaceSurface';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import FileBadge from './FileBadge';
 import { detectKind } from '../constants/structure';
@@ -147,6 +150,7 @@ export default function FileTable({
     };
 
     const handler = (e) => {
+      if (presentationOwnsInput(e)) return;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
@@ -276,7 +280,7 @@ export default function FileTable({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 5, flexWrap: 'wrap' }}>
           {(file.version_number || 1) > 1 && (
-            <span style={{ fontSize: 9, fontWeight: 700, color: accent, background: `${accent}12`, border: `1px solid ${accent}30`, borderRadius: 4, padding: '1px 5px' }}>
+            <span style={{ fontSize: 9, fontWeight: 700, color: ink(accent), background: `${accent}12`, border: `1px solid ${accent}30`, borderRadius: 4, padding: '1px 5px' }}>
               v{file.version_number}
             </span>
           )}
@@ -367,7 +371,7 @@ export default function FileTable({
                 padding: '3px 8px', borderRadius: 5, cursor: 'pointer',
                 border: `1px solid ${groupByRole ? accent : 'var(--c-border)'}`,
                 background: groupByRole ? `${accent}14` : 'transparent',
-                color: groupByRole ? accent : 'var(--c-text-3)',
+                color: groupByRole ? ink(accent) : 'var(--c-text-3)',
                 fontSize: 9, fontWeight: 700, letterSpacing: 0.6,
                 textTransform: 'uppercase', fontFamily: 'inherit',
               }}
@@ -382,7 +386,7 @@ export default function FileTable({
                 padding: '3px 8px', borderRadius: 5, cursor: 'pointer',
                 border: `1px solid ${dndMode ? accent : 'var(--c-border)'}`,
                 background: dndMode ? `${accent}14` : 'transparent',
-                color: dndMode ? accent : 'var(--c-text-3)',
+                color: dndMode ? ink(accent) : 'var(--c-text-3)',
                 fontSize: 9, fontWeight: 700, letterSpacing: 0.6,
                 textTransform: 'uppercase', fontFamily: 'inherit',
                 transition: 'background .15s ease, border-color .15s ease, color .15s ease, transform .15s ease',
@@ -512,7 +516,7 @@ export default function FileTable({
                       onClick={onAddLink}
                       style={{
                         height: 22, padding: '0 8px', border: `1px dashed ${accent}66`,
-                        borderRadius: 5, background: `${accent}0A`, color: accent,
+                        borderRadius: 5, background: `${accent}0A`, color: ink(accent),
                         fontSize: 10.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
                         display: 'flex', alignItems: 'center', gap: 4,
                       }}
@@ -582,7 +586,7 @@ export default function FileTable({
           accent={accent}
           onClose={() => setLinkAction(null)}
           onOpenBrowser={() => {
-            window.open(normalizeExternalUrl(linkAction.url), '_blank', 'noopener,noreferrer');
+            openWebsite(normalizeExternalUrl(linkAction.url), linkAction.title);
             setLinkAction(null);
           }}
           onShowQr={() => {
@@ -725,7 +729,7 @@ function LinkContextMenu({ link, x, y, accent, onClose, onDelete, t }) {
           <div style={{ fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{link.title}</div>
           <div style={{ fontSize: 10, color: 'var(--c-text-3)', fontFamily: '"DM Mono", monospace', overflow: 'hidden', textOverflow: 'ellipsis' }}>{link.url.replace(/^https?:\/\//, '')}</div>
         </div>
-        <MenuItem icon="↗" label={t('table.ctx_open_browser')} onClick={() => { window.open(normalizeExternalUrl(link.url), '_blank', 'noopener,noreferrer'); onClose(); }} />
+        <MenuItem icon="↗" label={t('table.ctx_open_browser')} onClick={() => { openWebsite(normalizeExternalUrl(link.url), link.title); onClose(); }} />
         <MenuItem icon="⎘" label={t('table.ctx_copy_url')} onClick={() => { navigator.clipboard.writeText(link.url); onClose(); }} />
         <div style={{ height: 1, background: 'var(--c-border)', margin: '4px 2px' }} />
         <MenuItem icon="🗑" label={t('delete')} danger onClick={onDelete} />

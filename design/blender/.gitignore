@@ -1,0 +1,3 @@
+# Per Skript neu erzeugbar; die verwendeten Dateien liegen in client/src/assets.
+out/
+__pycache__/

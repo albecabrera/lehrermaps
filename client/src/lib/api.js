@@ -1,4 +1,9 @@
 import axios from 'axios';
+import { getOfflineSnapshot as readSnapshot, markOfflineFallback, markOfflineSnapshotSynced, offlineTodayDashboard, readOfflineData, saveOfflineSnapshot } from './offlineSnapshot';
+
+function signalOfflineWriteBlocked() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('lm-offline-write-blocked'));
+}
 
 const isApacheStaticApp = typeof window !== 'undefined'
   && ['localhost', '127.0.0.1'].includes(window.location.hostname)
@@ -10,6 +15,10 @@ const apiBaseUrl = isApacheStaticApp
 const api = axios.create({ baseURL: apiBaseUrl, timeout: 15000 });
 
 api.interceptors.request.use((config) => {
+  if (typeof navigator !== 'undefined' && !navigator.onLine && !['get', 'head', 'options'].includes((config.method || 'get').toLowerCase())) {
+    signalOfflineWriteBlocked();
+    return Promise.reject(new Error('Diese Aktion benötigt eine Internetverbindung. Offline sind gespeicherte Inhalte nur lesbar.'));
+  }
   const token = localStorage.getItem('lm_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
@@ -18,6 +27,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
+    if (!err.response && !['get', 'head', 'options'].includes((err.config?.method || 'get').toLowerCase())) signalOfflineWriteBlocked();
     // 401 = Session abgelaufen → zurück zum Login. Ausnahme: der Login-Request
     // selbst — dort bedeutet 401 nur „falsches Passwort" und das Formular muss
     // den Fehler anzeigen dürfen statt hart neu zu laden.
@@ -33,8 +43,34 @@ api.interceptors.response.use(
 export const login = (password) =>
   api.post('/login', { password }).then((r) => r.data.token);
 
+export const syncOfflineSnapshot = async () => {
+  const response = await api.get('/offline-snapshot', { timeout: 30000 });
+  await saveOfflineSnapshot(response.data);
+  markOfflineSnapshotSynced();
+  return response.data;
+};
+
+async function getWithOfflineFallback(path, key, params) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const cached = await readOfflineData(key);
+    if (cached !== null) return markOfflineFallback(cached);
+    throw new Error('Dieser Inhalt ist offline nicht verfügbar. Bitte verbinde dich mit dem Internet.');
+  }
+  try { return (await api.get(path, params ? { params } : undefined)).data; }
+  catch (error) {
+    if (error.response?.status === 401) throw error;
+    const data = await readOfflineData(key);
+    if (data === null) throw error;
+    return markOfflineFallback(data);
+  }
+}
+
+export const getOfflineSnapshot = () => readSnapshot();
+
 export const getFolders = (signal) =>
   api.get('/folders', { signal }).then((r) => r.data);
+
+export const getSchedule = () => getWithOfflineFallback('/schedule', 'schedule');
 
 export const getKlausurplanFolder = () =>
   api.get('/folders/klausurplan').then((r) => r.data);
@@ -100,6 +136,10 @@ export const reorderFolders = (items) =>
 export const getAppRailOrder = () =>
   api.get('/app-rail').then((r) => r.data.order);
 
+export const getSidebarApps = () => api.get('/sidebar-apps').then((r) => r.data.apps);
+export const putSidebarApp = (app) => api.put(`/sidebar-apps/${encodeURIComponent(app.id)}`, { name: app.name, url: app.url });
+export const removeSidebarApp = (id) => api.delete(`/sidebar-apps/${encodeURIComponent(id)}`);
+
 export const saveAppRailOrder = (order) =>
   api.put('/app-rail', { order }).then((r) => r.data.order);
 
@@ -161,6 +201,9 @@ export const deleteFile = (id) =>
 export const renameFile = (id, original_name) =>
   api.put(`/files/${id}`, { original_name }).then((r) => r.data);
 
+export const setFileTitle = (id, title) =>
+  api.put(`/files/${id}`, { title }).then((r) => r.data);
+
 export const moveFile = (id, folder_id) =>
   api.put(`/files/${id}`, { folder_id }).then((r) => r.data);
 
@@ -169,13 +212,20 @@ export const getBackups = () => api.get('/backups').then((r) => r.data);
 export const getBackup = (id) => api.get(`/backups/${id}`).then((r) => r.data);
 
 export const getTodayDashboard = (date) =>
-  api.get('/today-dashboard', { params: { date } }).then((r) => r.data);
+  getOfflineSnapshot().then((snapshot) => offlineTodayDashboard(snapshot?.data, date)).then((cached) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (cached) return markOfflineFallback(cached);
+      throw new Error('Dieser Inhalt ist offline nicht verfügbar. Bitte verbinde dich mit dem Internet.');
+    }
+    return api.get('/today-dashboard', { params: { date } }).then((r) => r.data)
+      .catch((error) => cached ? markOfflineFallback(cached) : Promise.reject(error));
+  });
 export const saveTodayDashboardTasks = (tasks) =>
   api.put('/today-dashboard/tasks', { tasks }).then((r) => r.data);
 export const saveTodayDashboardNote = (date, content) =>
   api.put('/today-dashboard/note', { date, content }).then((r) => r.data);
 
-export const getReflectionBoard = () => api.get('/reflection-board').then((r) => r.data);
+export const getReflectionBoard = () => getWithOfflineFallback('/reflection-board', 'reflectionBoard');
 export const updateReflectionBoard = (data) => api.put('/reflection-board', data).then((r) => r.data);
 export const createReflectionItem = (data) => api.post('/reflection-board/items', data).then((r) => r.data);
 export const updateReflectionItem = (id, data) => api.patch(`/reflection-board/items/${id}`, data).then((r) => r.data);
@@ -184,8 +234,11 @@ export const likeReflectionItem = (id) => api.post(`/reflection-board/items/${id
 export const resetReflectionBoard = (data) => api.post('/reflection-board/reset', data).then((r) => r.data);
 export const downloadReflectionPdf = () => api.get('/reflection-board/export.pdf', { responseType: 'blob' }).then((r) => r.data);
 
-export const getBugChecklist = () => api.get('/bug-checklist').then((r) => r.data);
+export const getBugChecklist = () => getWithOfflineFallback('/bug-checklist', 'bugChecklist');
 export const saveBugChecklist = (items) => api.put('/bug-checklist', { items }).then((r) => r.data);
+
+export const getBrainstormingBoard = () => getWithOfflineFallback('/brainstorming-board', 'brainstormingBoard');
+export const saveBrainstormingBoard = (board) => api.put('/brainstorming-board', { board }).then((r) => r.data);
 
 export const getExams = () => api.get('/exams').then((r) => r.data);
 export const createExam = (data) => api.post('/exams', data).then((r) => r.data);
@@ -193,3 +246,6 @@ export const updateExam = (id, data) => api.put(`/exams/${id}`, data).then((r) =
 export const deleteExam = (id) => api.delete(`/exams/${id}`);
 
 export default api;
+
+export const getSidebarPlacements = () => api.get('/sidebar-app-placements').then(r => r.data.placements);
+export const putSidebarPlacement = (key, section) => api.put(`/sidebar-app-placements/${encodeURIComponent(key)}`, { section });

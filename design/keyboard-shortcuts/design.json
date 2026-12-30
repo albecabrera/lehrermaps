@@ -1,0 +1,28 @@
+{
+  "title": "Fullscreen Shortcut Studio",
+  "brief": "Large, contrasting editable keyboard shortcuts with conflict warnings.",
+  "feature": "odd/tasks/keyboard-shortcuts.md",
+  "artboards": [
+    {
+      "file": "01-key-studio.html",
+      "title": "Key Studio",
+      "tradeoff": "Large tactile cards; fewer commands above the fold.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "02-command-index.html",
+      "title": "Command Index",
+      "tradeoff": "Compact editorial rows; less visual prominence for individual keys.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "03-focus-desk.html",
+      "title": "Focus Desk",
+      "tradeoff": "Persistent category rail; less room on narrow screens.",
+      "width": 1440,
+      "height": 1000
+    }
+  ]
+}

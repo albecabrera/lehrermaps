@@ -102,7 +102,11 @@ Route modules are mounted in `server/index.js`. Protected mutations use the teac
 | `client/public/service-worker.js` | Versioned app-shell cache, navigation fallback, and stale-while-revalidate handling for same-origin GET assets. |
 | `client/index.html` | Manifest link, Apple web-app metadata, startup theme color, and font loading. |
 
-The service-worker cache is currently `lehrermaps-v15` and caches the production brand SVG alongside the existing PWA files. Any asset change in the app shell requires a cache-version update.
+The service-worker cache is currently `lehrermaps-v69`. It caches the app shell and same-origin bundles, uses the cached `index.html` as the navigation fallback, and deliberately bypasses `/api/`.
+
+Offline workspace data is separate from the service-worker cache. After the teacher enables the offline copy, the authenticated `/api/offline-snapshot` endpoint returns a complete, versioned allowlist snapshot. The client commits that snapshot to IndexedDB in one transaction, retains the last complete copy after failed refreshes, and automatically refreshes while online. The UI warns that the device may store personal teaching notes and student names, displays the last sync time, and lets the teacher clear the copy; clearing also disables automatic refresh.
+
+The snapshot includes only records whose schema has an explicit `user_id` ownership column: schedule, today's dashboard tasks/notes, bug checklist, brainstorming board, and reflection board. The current authentication system has one teacher credential (`teacher_credentials.id = 1`); verified requests derive that principal from the credential. Global legacy folders, files, links, and exams have no provable owner and remain online-only, as do contacts, teacher-hub data/documents/vault, file contents, backups, AI, and live display sessions. Offline writes are rejected in the client; server-backed actions require a connection.
 
 ## Verification
 

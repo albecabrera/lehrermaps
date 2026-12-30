@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { createShortLink } from '../lib/api';
 import { normalizeShortLinkUrl } from '../lib/shortLinkUrl';
 
@@ -58,13 +58,18 @@ export default function ShortLinkTool({ open, onClose }) {
     setStatus('Kurzlink wird erstellt …');
     try {
       const result = await createShortLink(normalizedUrl);
-      const createdUrl = new URL(`/api/s/${result.code}`, window.location.origin).href;
+      if (!result?.code || !/^[A-Za-z0-9_-]{12}(?:[A-Za-z0-9_-]{4})?$/.test(result.code)) {
+        throw new Error('Invalid short-link response');
+      }
+      const createdUrl = new URL(`/s/${result.code}`, window.location.origin).href;
       setShortUrl(createdUrl);
       setStatus('Der Kurzlink ist bereit.');
     } catch (error) {
-      setStatus(error.response?.status === 400
-        ? 'Bitte gib eine gültige HTTP- oder HTTPS-Adresse ein.'
-        : 'Der Kurzlink konnte nicht erstellt werden. Bitte versuche es erneut.');
+      const responseStatus = error.response?.status;
+      if (responseStatus === 400) setStatus('Bitte gib eine gültige HTTP- oder HTTPS-Adresse ein.');
+      else if (responseStatus === 401 || responseStatus === 403) setStatus('Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.');
+      else if (responseStatus === 503) setStatus('Der Dienst ist gerade ausgelastet. Bitte versuche es gleich erneut.');
+      else setStatus('Der Kurzlink konnte nicht erstellt werden. Bitte versuche es erneut.');
     } finally {
       setSubmitting(false);
     }
@@ -76,9 +81,14 @@ export default function ShortLinkTool({ open, onClose }) {
       await navigator.clipboard.writeText(shortUrl);
       setStatus('Kurzlink in die Zwischenablage kopiert.');
     } catch {
-      resultRef.current?.select();
-      const copied = document.execCommand('copy');
-      setStatus(copied ? 'Kurzlink in die Zwischenablage kopiert.' : 'Kurzlink markieren und manuell kopieren.');
+      try {
+        resultRef.current?.focus();
+        resultRef.current?.select();
+        const copied = document.execCommand('copy');
+        setStatus(copied ? 'Kurzlink in die Zwischenablage kopiert.' : 'Kurzlink markieren und manuell kopieren.');
+      } catch {
+        setStatus('Kurzlink markieren und manuell kopieren.');
+      }
     }
   };
 

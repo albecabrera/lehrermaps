@@ -1,6 +1,14 @@
+import { ink } from '../lib/ink';
+import WebsiteViewer from '../components/WebsiteViewer';
+import { WEBSITE_OPEN_EVENT, handleWebsiteClick, openWebsite, websiteTarget } from '../lib/websiteNavigation';
+import { presentationOwnsInput } from '../lib/workspaceSurface';
+import { requestWorkspaceFullscreen } from '../lib/workspaceSurface';
 import { lazy, Suspense, useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import Sidebar from '../components/Sidebar';
+import { AppLauncherCards, AppLauncherRail, useLauncherApps } from '../components/AppLauncherNavigation';
+import { useSidebarPlacements } from '../hooks/useSidebarPlacements';
+import { normalizeSidebarSectionOrder, reorderSidebarSections, toggleAllSidebarSections, toggleSidebarSection, isExpandAllSidebarShortcut } from '../lib/sidebarSections';
 import BulkMoveModal from '../components/BulkMoveModal';
 import FileTable, { MATERIAL_ROLES } from '../components/FileTable';
 import FilePreview from '../components/FilePreview';
@@ -10,18 +18,23 @@ import Breadcrumb from '../components/Breadcrumb';
 import ConfirmModal from '../components/ConfirmModal';
 import GlobalSearch from '../components/GlobalSearch';
 import KeyboardHelp from '../components/KeyboardHelp';
+import { appShortcutAction } from '../lib/keyboardShortcuts';
+import { editableTarget } from '../lib/presentify';
+import { useAppShortcuts } from '../hooks/useAppShortcuts';
 import { SUBJECTS, detectKind, compareFolderNames } from '../constants/structure';
 import { useFolders } from '../hooks/useFolders';
 import { useFiles } from '../hooks/useFiles';
 import { useLinks } from '../hooks/useLinks';
 import { useRecentFiles } from '../hooks/useRecentFiles';
-import { downloadFolderZip, downloadFilesZip, getLessonSessions, viewFile, getAppRailOrder, saveAppRailOrder } from '../lib/api';
+import { useSidebarApps } from '../hooks/useSidebarApps';
+import { downloadFolderZip, downloadFilesZip, getLessonSessions, viewFile } from '../lib/api';
 import AddLinkModal from '../components/AddLinkModal';
 import LinkPreview from '../components/LinkPreview';
 import RenameFolderModal from '../components/RenameFolderModal';
 import TodayDashboard from '../components/TodayDashboard';
 import FolderGallery from '../components/FolderGallery';
 import FolderIcon from '../components/FolderIcon';
+import { HeaderIcon } from '../components/HeaderIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import BrandMark from '../components/BrandMark';
 import { IDOCEO_APP_URL, LOGINEO_URL, ONE_NOTE_APP_URL, WEB_UNTIS_URL, openOneNoteInApp } from '../lib/externalApps';
@@ -49,216 +62,20 @@ import BrainstormingBoard from '../components/BrainstormingBoard';
 import ShortLinkTool from '../components/ShortLinkTool';
 import HeaderRandomizer from '../components/HeaderRandomizer';
 import ReflectionBoard from '../components/ReflectionBoard';
+import coverInformatik from '../assets/portal3d/informatik.webp';
+import coverSpanisch from '../assets/portal3d/spanisch.webp';
+import coverSport from '../assets/portal3d/sport.webp';
+import coverMathematik from '../assets/icons3d/icon-mathematik.webp';
+import badgeInformatik from '../assets/icons3d/icon-informatik.webp';
+import badgeSpanisch from '../assets/icons3d/icon-spanisch.webp';
+import badgeSport from '../assets/icons3d/icon-sport.webp';
+import coverKlasse from '../assets/icons3d/icon-klasse.webp';
+import OfflineStatusBar from '../components/OfflineStatusBar';
 
 // Keep the logo local: remote image hosts can be blocked by mobile content blockers
 // and leave iPhone Safari showing a broken-image placeholder.
-const LOGINEO_LOGO_URL = '/assets/logineo-logo.jpg';
 const PLESK_TERMINAL_URL = 'https://h2953700.stratoserver.net:8443/modules/ssh-terminal/?dom_id=22&site_id=22';
-const EXTERNAL_APP_RAIL_LAUNCHERS = [
-  { id: 'excalidraw', name: 'Excalidraw', href: 'https://excalidraw.com/', label: 'Excalidraw öffnen', iconSrc: '/assets/excalidraw-favicon.ico' },
-  { id: 'ucs', name: 'UCS', href: 'https://master.schulen-bn.de/univention/management/#module=schoolusers:student:0:', label: 'UCS öffnen', iconSrc: '/assets/ucs-logo.png', iconClass: 'wide' },
-  { id: 'anton', name: 'ANTON', href: 'https://anton.app/', label: 'ANTON öffnen', iconSrc: '/assets/anton-favicon.ico' },
-  { id: 'click-and-teach-5-6', name: 'click & teach 5/6', href: 'https://www.click-and-teach.de/Player/id/1280/page/8', label: 'click & teach 5/6 öffnen', iconSrc: 'https://www.click-and-teach.de/img/CCBLogo.png', iconClass: 'wide' },
-  { id: 'click-and-teach-7-8', name: 'click & teach 7/8', href: 'https://www.click-and-teach.de/Player/id/1259/page/121', label: 'click & teach 7/8 öffnen', iconSrc: 'https://www.click-and-teach.de/img/CCBLogo.png', iconClass: 'wide' },
-  { id: 'click-and-teach-9-10', name: 'click & teach 9/10', href: 'https://www.click-and-teach.de/Player/id/1399/page/61', label: 'click & teach 9/10 öffnen', iconSrc: 'https://www.click-and-teach.de/img/CCBLogo.png', iconClass: 'wide' },
-  { id: 'vamos-1', name: 'Vamos adelante 1', href: 'https://bridge.klett.de/DUA-W9ISFVJLTT/?page=1', label: 'Vamos adelante 1 öffnen', iconSrc: '/assets/klett-favicon.ico' },
-  { id: 'vamos-2', name: 'Vamos adelante 2', href: 'https://bridge.klett.de/DUA-CD68AUVZY1/?page=9', label: 'Vamos adelante 2 öffnen', iconSrc: '/assets/klett-favicon.ico' },
-  { id: 'taskcards', name: 'TaskCards', href: 'https://www.taskcards.de/', label: 'TaskCards öffnen', iconSrc: '/assets/taskcards-favicon.ico' },
-  { id: 'esg-tech-help', name: 'Technikhilfe', href: 'https://www.taskcards.de/#/board/77bc3933-9659-4ce7-86f0-f6ef26ad9ede/view', label: 'Technikhilfe öffnen', iconSrc: '/assets/taskcards-favicon.ico' },
-  { id: 'quizlet', name: 'Quizlet', href: 'https://quizlet.com/de/9b-vokabeln-unidad-3', label: 'Quizlet öffnen', iconSrc: '/assets/quizlet-logo.png', iconClass: 'wide' },
-  { id: 'eduki', name: 'Eduki', href: 'https://eduki.com/de', label: 'Eduki öffnen', iconSrc: '/assets/eduki-favicon.ico' },
-  { id: 'kahoot', name: 'Kahoot!', href: 'https://create.kahoot.it/', label: 'Kahoot! öffnen', iconSrc: '/assets/kahoot-favicon.ico' },
-  { id: 'classroomscreen', name: 'Classroomscreen', href: 'https://classroomscreen.com/', label: 'Classroomscreen öffnen', iconSrc: '/assets/classroomscreen-favicon.ico' },
-  { id: 'plesk-esg', name: 'Plesk ESG', href: 'https://pls1.netcologne.de:8443/smb/web/view', label: 'Plesk ESG öffnen', iconSrc: '/assets/plesk-favicon.ico' },
-  { id: 'netcologne-ticket', name: 'NetCologne Ticket', href: 'https://ticket.netcologne-its.de/index.php?section=intern', label: 'NetCologne Ticket öffnen', iconSrc: '/assets/netcologne-ticket-favicon.ico' },
-  { id: 'tafino', name: 'Tafino', href: 'https://tafino.verlagruhr.de/desktops/C.%20Cabrera', label: 'Tafino öffnen', iconSrc: '/assets/tafino-favicon.ico' },
-  { id: 'linguacode', name: 'LinguaCode', href: 'https://albecabrera.github.io/linguaCode/', label: 'LinguaCode öffnen', iconText: 'LC' },
-  { id: 'school-home', name: 'Schul-Homepage', href: 'https://igs-bonn.de/?s=wordpress&search_404=1', label: 'Schul-Homepage öffnen', iconSrc: '/assets/icons/Logo_ESG_ohne_Schrift.svg', iconClass: 'wide' },
-];
 
-const getDefaultAppRailOrder = () => {
-  const ids = EXTERNAL_APP_RAIL_LAUNCHERS.map((app) => app.id);
-  return ['school-home', ...ids.filter((id) => id !== 'school-home' && id !== 'excalidraw'), 'excalidraw'];
-};
-
-const normalizeAppRailOrder = (order) => {
-  const defaultOrder = getDefaultAppRailOrder();
-  if (!Array.isArray(order)) return defaultOrder;
-  const valid = order.length === defaultOrder.length
-    && order.every((id) => defaultOrder.includes(id))
-    && new Set(order).size === defaultOrder.length;
-  return valid ? order : defaultOrder;
-};
-
-const APP_RAIL_WIDTH_KEY = 'lm-external-app-rail-width';
-const APP_RAIL_MIN_WIDTH = 118;
-const APP_RAIL_MAX_WIDTH = 320;
-const clampAppRailWidth = (width) => Math.max(APP_RAIL_MIN_WIDTH, Math.min(APP_RAIL_MAX_WIDTH, width));
-
-function DesktopAppRail() {
-  const [hoveredApp, setHoveredApp] = useState(null);
-  const [labelTop, setLabelTop] = useState(0);
-  const [appOrder, setAppOrder] = useState(getDefaultAppRailOrder);
-  const [draggedAppId, setDraggedAppId] = useState(null);
-  const appOrderRef = useRef(appOrder);
-  const saveQueueRef = useRef(Promise.resolve());
-  const [railWidth, setRailWidth] = useState(() => {
-    try {
-      const saved = Number(window.localStorage.getItem(APP_RAIL_WIDTH_KEY));
-      return Number.isFinite(saved) && saved > 0 ? clampAppRailWidth(saved) : 180;
-    } catch {
-      return 180;
-    }
-  });
-  const [isResizing, setIsResizing] = useState(false);
-  const resizeStartRef = useRef(null);
-
-  const saveRailWidth = (width) => {
-    try { window.localStorage.setItem(APP_RAIL_WIDTH_KEY, String(width)); } catch { /* Storage may be unavailable. */ }
-  };
-  const onRailResizeMove = (event) => {
-    if (resizeStartRef.current?.pointerId !== event.pointerId) return;
-    const { x, width } = resizeStartRef.current;
-    const nextWidth = clampAppRailWidth(width + event.clientX - x);
-    resizeStartRef.current.currentWidth = nextWidth;
-    setRailWidth(nextWidth);
-  };
-  const onRailResizeEnd = (event) => {
-    if (resizeStartRef.current?.pointerId !== event.pointerId) return;
-    saveRailWidth(resizeStartRef.current.currentWidth);
-    resizeStartRef.current = null;
-    setIsResizing(false);
-  };
-  const onRailResizeKeyDown = (event) => {
-    const step = event.shiftKey ? 20 : 10;
-    const nextWidth = event.key === 'ArrowRight' ? railWidth + step
-      : event.key === 'ArrowLeft' ? railWidth - step
-        : event.key === 'Home' ? APP_RAIL_MIN_WIDTH
-          : event.key === 'End' ? APP_RAIL_MAX_WIDTH : null;
-    if (nextWidth === null) return;
-    event.preventDefault();
-    const clamped = clampAppRailWidth(nextWidth);
-    setRailWidth(clamped);
-    saveRailWidth(clamped);
-  };
-
-  useEffect(() => {
-    let active = true;
-    getAppRailOrder()
-      .then((order) => {
-        if (!active) return;
-        const normalizedOrder = normalizeAppRailOrder(order);
-        appOrderRef.current = normalizedOrder;
-        setAppOrder(normalizedOrder);
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []);
-
-  const orderedApps = appOrder
-    .map((id) => EXTERNAL_APP_RAIL_LAUNCHERS.find((app) => app.id === id))
-    .filter(Boolean);
-
-  const moveApp = (sourceId, targetId) => {
-    if (!sourceId || sourceId === targetId) return;
-    const currentOrder = appOrderRef.current;
-    const nextOrder = [...currentOrder];
-    const sourceIndex = nextOrder.indexOf(sourceId);
-    const targetIndex = nextOrder.indexOf(targetId);
-    if (sourceIndex < 0 || targetIndex < 0) return;
-
-    nextOrder.splice(sourceIndex, 1);
-    // The target shifts one slot left when the dragged app came from before it.
-    const insertionIndex = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
-    nextOrder.splice(insertionIndex, 0, sourceId);
-    appOrderRef.current = nextOrder;
-    setAppOrder(nextOrder);
-
-    // Serialize writes so a fast sequence of drops cannot let an older request
-    // finish last and overwrite the newest order on another device.
-    saveQueueRef.current = saveQueueRef.current
-      .catch(() => {})
-      .then(() => saveAppRailOrder(nextOrder));
-  };
-
-  const showAppLabel = (event, app) => {
-    const rail = event.currentTarget.closest('.lm-desktop-app-rail');
-    if (!rail) return;
-    const railRect = rail.getBoundingClientRect();
-    const launcherRect = event.currentTarget.getBoundingClientRect();
-    setLabelTop(launcherRect.top - railRect.top + launcherRect.height / 2);
-    setHoveredApp(app);
-  };
-
-  return (
-    <nav className={`lm-desktop-app-rail${isResizing ? ' is-resizing' : ''}`} style={{ '--app-rail-width': `${railWidth}px` }} aria-label="Externe Unterrichts-Apps" onMouseLeave={() => setHoveredApp(null)}>
-      <div className="lm-desktop-app-rail-scroll">
-      {orderedApps.map((app) => (
-        <a
-          key={app.id}
-          href={app.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`lm-spring lm-desktop-app-rail-launcher lm-app-rail-${app.id}`}
-          data-app-name={app.name}
-          aria-label={`${app.label} (öffnet in neuem Tab)`}
-          title={`${app.label} (öffnet in neuem Tab)`}
-          draggable
-          onDragStart={(event) => {
-            setDraggedAppId(app.id);
-            event.dataTransfer.effectAllowed = 'move';
-            event.dataTransfer.setData('text/plain', app.id);
-          }}
-          onDragOver={(event) => {
-            if (draggedAppId && draggedAppId !== app.id) event.preventDefault();
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            moveApp(event.dataTransfer.getData('text/plain') || draggedAppId, app.id);
-            setDraggedAppId(null);
-          }}
-          onDragEnd={() => setDraggedAppId(null)}
-          style={draggedAppId === app.id ? { opacity: 0.45 } : undefined}
-          onMouseEnter={(event) => showAppLabel(event, app)}
-          onFocus={(event) => showAppLabel(event, app)}
-          onBlur={(event) => {
-            if (!event.currentTarget.closest('.lm-desktop-app-rail')?.contains(event.relatedTarget)) setHoveredApp(null);
-          }}
-        >
-          {app.iconText ? (
-            <span className="lm-app-rail-icon lm-app-rail-monogram" aria-hidden="true">{app.iconText}</span>
-          ) : (
-            <img className={`lm-app-rail-icon${app.iconClass ? ` lm-app-rail-icon--${app.iconClass}` : ''}`} src={app.iconSrc} alt="" aria-hidden="true" />
-          )}
-          <span className="lm-app-rail-touch-name" aria-hidden="true">{app.name}</span>
-        </a>
-      ))}
-      </div>
-      <div
-        className="lm-desktop-app-rail-resize"
-        role="separator"
-        tabIndex={0}
-        aria-label="Breite der App-Seitenleiste ändern"
-        aria-orientation="vertical"
-        aria-valuemin={APP_RAIL_MIN_WIDTH}
-        aria-valuemax={APP_RAIL_MAX_WIDTH}
-        aria-valuenow={railWidth}
-        onPointerDown={(event) => {
-          if (event.pointerType === 'mouse' && event.button !== 0) return;
-          event.preventDefault();
-          resizeStartRef.current = { pointerId: event.pointerId, x: event.clientX, width: railWidth, currentWidth: railWidth };
-          event.currentTarget.setPointerCapture(event.pointerId);
-          setIsResizing(true);
-        }}
-        onPointerMove={onRailResizeMove}
-        onPointerUp={onRailResizeEnd}
-        onPointerCancel={onRailResizeEnd}
-        onKeyDown={onRailResizeKeyDown}
-      />
-      {hoveredApp && <span className="lm-desktop-app-rail-label" style={{ top: labelTop }} aria-hidden="true">{hoveredApp.name}</span>}
-    </nav>
-  );
-}
 
 function PleskTerminalPanel({ onClose }) {
   return (
@@ -271,7 +88,7 @@ function PleskTerminalPanel({ onClose }) {
             <h2 id="lm-plesk-terminal-title">Persönliches Terminal</h2>
           </div>
           <div className="lm-plesk-terminal-actions">
-            <a href={PLESK_TERMINAL_URL} target="_blank" rel="noopener noreferrer" className="lm-plesk-terminal-external">In neuem Tab öffnen</a>
+            <a href={PLESK_TERMINAL_URL} data-open-external target="_blank" rel="noopener noreferrer" className="lm-plesk-terminal-external">In neuem Tab öffnen</a>
             <button type="button" className="lm-plesk-terminal-close" onClick={onClose} aria-label="Plesk-Terminal schließen" title="Schließen (Esc)">×</button>
           </div>
         </header>
@@ -284,7 +101,7 @@ function PleskTerminalPanel({ onClose }) {
             allow="clipboard-read; clipboard-write"
             referrerPolicy="no-referrer"
           />
-          <p className="lm-plesk-terminal-fallback">Wenn Plesk das Einbetten durch Login- oder Frame-Richtlinien blockiert, öffne das Terminal bitte <a href={PLESK_TERMINAL_URL} target="_blank" rel="noopener noreferrer">in einem neuen Tab</a>.</p>
+          <p className="lm-plesk-terminal-fallback">Wenn Plesk das Einbetten durch Login- oder Frame-Richtlinien blockiert, öffne das Terminal bitte <a href={PLESK_TERMINAL_URL} data-open-external target="_blank" rel="noopener noreferrer">in einem neuen Tab</a>.</p>
         </div>
       </section>
     </div>
@@ -294,7 +111,7 @@ function PleskTerminalPanel({ onClose }) {
 // Opened views are split into on-demand chunks without changing their layout.
 const Schedule = lazy(() => import('../components/Schedule'));
 const ExamBoard = lazy(() => import('../components/ExamBoard'));
-const QuickAccess = lazy(() => import('../components/QuickAccess'));
+const Contacts = lazy(() => import('../components/Contacts'));
 
 const isMacDesktopPlatform = () => (
   typeof navigator !== 'undefined'
@@ -306,7 +123,8 @@ const getHeaderNavigationItems = () => Array.from(document.querySelectorAll(
   '.lm-workspace-primary-nav > button, .lm-workspace-primary-nav > a, .lm-desktop-trailing-group button'
 ));
 
-export default function App({ onLogout }) {
+export default function App({ onLogout, userKey = '', initialSubjectId = null }) {
+  const shortcutBindings = useAppShortcuts(userKey);
   const [tabletTooltip, setTabletTooltip] = useState(null);
   const tooltipTargetRef = useRef(null);
   const showTabletTooltip = (target) => {
@@ -314,7 +132,7 @@ export default function App({ onLogout }) {
     const label = target.dataset.appName || target.getAttribute('title');
     if (!label) return;
     const rect = target.getBoundingClientRect();
-    const rail = target.closest('.lm-desktop-app-rail, .lm-sidebar');
+    const rail = target.closest('.lm-focus-rail, .lm-focus-cards, .lm-sidebar');
     const width = Math.min(240, window.innerWidth - 16);
     const left = rail
       ? Math.min(rect.right + 10, window.innerWidth - width - 8)
@@ -332,7 +150,13 @@ export default function App({ onLogout }) {
       setTabletTooltip(null);
     }
   };
-  const { isDark, toggle: toggleTheme } = useTheme();
+  const {
+    isDark,
+    toggle: toggleTheme,
+    smartboardMode,
+    smartboardActive,
+    cycleSmartboardMode,
+  } = useTheme();
   const { t } = useLang();
   // Tablets keep the desktop workspace; only phone-sized screens use drawers.
   const isMobile = useIsMobile(767);
@@ -348,15 +172,64 @@ export default function App({ onLogout }) {
   const [qrCodeOpen, setQrCodeOpen] = useState(false);
   const [brainstormingBoardOpen, setBrainstormingBoardOpen] = useState(false);
   const [shortLinkOpen, setShortLinkOpen] = useState(false);
-  const [appRailVisible, setAppRailVisible] = useState(true);
+  const [desktopAppRailVisible, setDesktopAppRailVisible] = useState(true);
+  const [phoneAppRailVisible, setPhoneAppRailVisible] = useState(false);
+  const appRailVisible = isPhone ? phoneAppRailVisible : desktopAppRailVisible;
+  const setAppRailVisible = isPhone ? setPhoneAppRailVisible : setDesktopAppRailVisible;
   const [headerVisible, setHeaderVisible] = useState(true);
   const [presentationMode, setPresentationMode] = useState(false);
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const { apps: customApps, add: saveCustomApp, remove: removeCustomApp, status: customAppsSyncStatus } = useSidebarApps(userKey);
+  const [activeCustomApp, setActiveCustomApp] = useState(null);
+  const closeWebsite = useCallback(() => setActiveCustomApp(null), []);
+  // Launches from the app navigation dock beside it; links from other surfaces stay modal.
+  const launchedFromNavigation = useRef(false);
+  useEffect(() => {
+    const receive = event => {
+      const target = websiteTarget(event.detail?.url, window.location.href);
+      if (target.mode === 'internal') setActiveCustomApp({ url: target.url, name: String(event.detail?.name || new URL(target.url).hostname), docked: launchedFromNavigation.current });
+    };
+    const remember = event => { launchedFromNavigation.current = Boolean(event.target?.closest?.('.lm-focus-rail, .lm-focus-cards, .lm-tabbar')); };
+    const click = event => handleWebsiteClick(event);
+    document.addEventListener('click', remember, true);
+    window.addEventListener(WEBSITE_OPEN_EVENT, receive);
+    document.addEventListener('click', click);
+    return () => { window.removeEventListener(WEBSITE_OPEN_EVENT, receive); document.removeEventListener('click', remember, true); document.removeEventListener('click', click); };
+  }, []);
+  const { placements, move: moveAppSection, status: placementsStatus } = useSidebarPlacements(userKey);
+  const { apps: launcherApps, move: reorderLauncher } = useLauncherApps(customApps, userKey);
+  const [launcherSectionOrder, setLauncherSectionOrder] = useState(() => {
+    try { return normalizeSidebarSectionOrder(JSON.parse(localStorage.getItem(`lm-sidebar-section-order:${userKey}`) || '[]')); }
+    catch { return normalizeSidebarSectionOrder([]); }
+  });
+  const reorderLauncherSections = (source, target, placement) => {
+    setLauncherSectionOrder(current => {
+      const next = reorderSidebarSections(current, source, target, placement);
+      try { localStorage.setItem(`lm-sidebar-section-order:${userKey}`, JSON.stringify(next)); } catch { /* Local preference is optional. */ }
+      return next;
+    });
+  };
+  const [expandedLauncherSections, setExpandedLauncherSections] = useState(() => new Set(['informatik']));
+  const addCustomApp = (section = 'schule') => {
+    const raw = window.prompt('URL der Web-App (HTTPS):');
+    if (!raw) return;
+    try {
+      const input = raw.trim();
+      const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(input) ? input : `https://${input}`);
+      if (url.protocol !== 'https:') { window.alert('Bitte eine HTTPS-URL eingeben.'); return; }
+      const name = window.prompt('Name der App:', url.hostname) || url.hostname;
+      const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      if (!saveCustomApp({ id, name: name.trim() || url.hostname, url: url.href })) window.alert('Bitte eine gültige HTTPS-URL und einen Namen mit maximal 120 Zeichen eingeben.');
+      else moveAppSection(`custom:${id}`, section);
+    } catch { window.alert('Bitte eine gültige URL eingeben.'); }
+  };
+  useEffect(() => { if (presentationMode) setContactsOpen(false); }, [presentationMode]);
   const [pleskTerminalOpen, setPleskTerminalOpen] = useState(false);
   // The randomizer owns its modal state; this monotonic signal lets the phone
   // header open that same mounted instance without rendering a second one.
   const [randomizerOpenRequest, setRandomizerOpenRequest] = useState(0);
 
-  const [subjectId, setSubjectId] = useState('workspace');
+  const [subjectId, setSubjectId] = useState(() => SUBJECTS.some(({ id }) => id === initialSubjectId) ? initialSubjectId : 'workspace');
   const [activeFolder, setActiveFolder] = useState(null);
   const [activeFile, setActiveFile] = useState(null);
   const [query, setQuery] = useState('');
@@ -375,7 +248,7 @@ export default function App({ onLogout }) {
   const headerAppIndexRef = useRef(-1);
   const [pendingDeleteIds, setPendingDeleteIds] = useState(new Set());
   const deleteTimersRef = useRef(new Map());
-  const [viewMode, setViewMode] = useState(() => parseAppHash(window.location.hash)?.view || 'today');
+  const [viewMode, setViewMode] = useState(() => parseAppHash(window.location.hash)?.view || (initialSubjectId ? 'subjects' : 'today'));
   const [examBoardOpen, setExamBoardOpen] = useState(false);
   const [dropOver, setDropOver] = useState(false);
   const [dropFiles, setDropFiles] = useState(null);
@@ -399,6 +272,7 @@ export default function App({ onLogout }) {
   const floatingKlasurplanMenuRef = useRef(null);
 
   const navigateToView = useCallback((nextView, hash = hashForView(nextView)) => {
+    setActiveCustomApp(null);
     setViewMode(nextView);
     const nextUrl = `${window.location.pathname}${window.location.search}${hash}`;
     window.history.replaceState(null, '', nextUrl);
@@ -408,9 +282,14 @@ export default function App({ onLogout }) {
     const applyHashRoute = () => {
       const route = parseAppHash(window.location.hash);
       if (!route) return;
+      setActiveCustomApp(null);
       setViewMode(route.view);
       if (route.focusId) {
-        window.requestAnimationFrame(() => document.getElementById(route.focusId)?.scrollIntoView({ block: 'start' }));
+        window.requestAnimationFrame(() => {
+          const target = document.getElementById(route.focusId);
+          target?.scrollIntoView({ block: 'start' });
+          if (target instanceof HTMLInputElement) target.focus({ preventScroll: true });
+        });
       }
     };
     applyHashRoute();
@@ -533,6 +412,12 @@ export default function App({ onLogout }) {
   const folderHasSubfolders = childFolders.length > 0;
   const [pendingFileId, setPendingFileId] = useState(null);
   const [pendingLinkId, setPendingLinkId] = useState(null);
+  useEffect(() => {
+    const key = JSON.stringify([viewMode, activeFolder?.id, activeFile?.id, activeFile2?.id, activeLink?.id, contactsOpen]);
+    const surface = document.getElementById('lm-workspace-capture'); if (surface) surface.dataset.presentifyView = key;
+    window.dispatchEvent(new CustomEvent('lm-presentify-view', { detail: key }));
+  }, [viewMode, activeFolder?.id, activeFile?.id, activeFile2?.id, activeLink?.id, contactsOpen]);
+
   const [folderOpenTick, setFolderOpenTick] = useState(0);
   const [folderZoom, setFolderZoom] = useState(null);
   const [previewHero, setPreviewHero] = useState(null);
@@ -662,10 +547,12 @@ export default function App({ onLogout }) {
   // Keyboard shortcuts: Cmd/Ctrl combinations, j/k navigation, space preview toggle
   useEffect(() => {
     const handler = (e) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || document.querySelector('[data-shortcut-studio]')) return;
+      const isTyping = editableTarget(e.target);
+      const shortcut = !isTyping ? appShortcutAction(e, shortcutBindings) : null;
+      const openShortcutDialog = shortcut === 'help';
+      if (presentationOwnsInput(e) && !openShortcutDialog) return;
       if (hangmanOpen) return;
-      const target = e.target;
-      const tag = target?.tagName?.toLowerCase();
-      const isTyping = tag === 'input' || tag === 'textarea' || target?.isContentEditable;
       if (e.key === 'Escape' && pleskTerminalOpen) {
         e.preventDefault();
         setPleskTerminalOpen(false);
@@ -701,12 +588,12 @@ export default function App({ onLogout }) {
       }
       if (globalSearchOpen || uploadOpen || addLinkOpen || newFolderOpen || !!confirmModal || keyboardHelpOpen || classroomTimerOpen) return;
       const headerNavigationItems = getHeaderNavigationItems();
-      if (!isTyping && e.ctrlKey && e.altKey && e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (shortcut === 'headerPrevious' || shortcut === 'headerNext') {
         e.preventDefault();
         if (!headerNavigationItems.length) return;
         const focusedIndex = headerNavigationItems.indexOf(document.activeElement);
         const currentIndex = focusedIndex >= 0 ? focusedIndex : headerAppIndexRef.current;
-        const offset = e.key === 'ArrowRight' ? 1 : -1;
+        const offset = shortcut === 'headerNext' ? 1 : -1;
         const nextIndex = (currentIndex + offset + headerNavigationItems.length) % headerNavigationItems.length;
         headerAppIndexRef.current = nextIndex;
         headerNavigationItems[nextIndex].focus({ preventScroll: true });
@@ -717,31 +604,30 @@ export default function App({ onLogout }) {
       if (!isTyping && e.key === 'Enter' && headerNavigationItems.includes(document.activeElement)) {
         return;
       }
-      if (!isTyping && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+      if (shortcut === 'theme') {
         e.preventDefault();
         toggleTheme();
         return;
       }
-      if (!isTyping && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+      if (shortcut === 'chrome') {
         e.preventDefault();
-        setAppRailVisible((visible) => !visible);
+        setAppRailVisible(isPhone ? !headerVisible : (visible) => !visible);
         setHeaderVisible((visible) => !visible);
         return;
       }
-      if (!isTyping && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') {
+      if (shortcut === 'terminal') {
         e.preventDefault();
         setPleskTerminalOpen((open) => !open);
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+      if (shortcut === 'presentify') {
         e.preventDefault();
-        setGlobalSearchOpen(true);
+        window.dispatchEvent(new Event('lm-presentify-open'));
         return;
       }
-      // ⌘K opens the global search (documented in KeyboardHelp).
-      if (e.metaKey && e.key.toLowerCase() === 'k') {
+      if (openShortcutDialog) {
         e.preventDefault();
-        setGlobalSearchOpen(true);
+        setKeyboardHelpOpen(true);
         return;
       }
       if (e.key === '?' && !isTyping) {
@@ -794,13 +680,13 @@ export default function App({ onLogout }) {
         setActiveLink(null);
         setActiveFile(targetFile);
         if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen?.().catch(() => {});
+          requestWorkspaceFullscreen(document.getElementById('lm-workspace-capture')).catch(() => {});
         }
       }
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [activeFile, activeLink, activeFolder, files, showFileRepository, hoveredFile, hoveredFolder, kbdMarkedFileId, kbdMarkedFolderId, subjectRootFolders, globalSearchOpen, uploadOpen, addLinkOpen, newFolderOpen, confirmModal, keyboardHelpOpen, classroomTimerOpen, hangmanOpen, klasurplanOpen, isMobile, sidebarDrawerOpen, viewMode, pleskTerminalOpen, toggleTheme]);
+  }, [activeFile, activeLink, activeFolder, files, showFileRepository, hoveredFile, hoveredFolder, kbdMarkedFileId, kbdMarkedFolderId, subjectRootFolders, globalSearchOpen, uploadOpen, addLinkOpen, newFolderOpen, confirmModal, keyboardHelpOpen, classroomTimerOpen, hangmanOpen, klasurplanOpen, isMobile, isPhone, headerVisible, sidebarDrawerOpen, viewMode, pleskTerminalOpen, toggleTheme, shortcutBindings]);
 
   const onSidebarResizeMouseDown = useCallback((e) => {
     e.preventDefault();
@@ -869,7 +755,7 @@ export default function App({ onLogout }) {
       setHapticPulse({
         x: sourceRect.left + sourceRect.width / 2,
         y: sourceRect.top + sourceRect.height / 2,
-        color: color || accent,
+        color: ink(color || accent),
       });
     }
   };
@@ -1265,8 +1151,39 @@ export default function App({ onLogout }) {
   const hasModalOpen = globalSearchOpen || uploadOpen || addLinkOpen || newFolderOpen || !!renamingFolder || !!renamingFile || !!bulkMoveFiles || !!confirmModal || keyboardHelpOpen || schoolCalendarOpen || bugChecklistOpen || classroomTimerOpen || hangmanOpen || isKlasurplanActiveFile;
   const hasDepthModalOpen = hasModalOpen && !isKlasurplanActiveFile;
 
+  useEffect(() => {
+    const toggleLauncherSections = (event) => {
+      if (editableTarget(event.target) || event.isComposing || event.repeat || event.defaultPrevented) return;
+      const matches = shortcutBindings.sidebar === 'Alt+Meta+t' ? isExpandAllSidebarShortcut(event) : appShortcutAction(event, shortcutBindings) === 'sidebar';
+      if (!matches || event.defaultPrevented || presentationOwnsInput(event)
+        || presentationMode || hasModalOpen || activeCustomApp || contactsOpen || pleskTerminalOpen
+        || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      setExpandedLauncherSections(current => toggleAllSidebarSections(current));
+      setAppRailVisible(true);
+      if (isPhone) setSidebarDrawerOpen(true);
+    };
+    window.addEventListener('keydown', toggleLauncherSections);
+    return () => window.removeEventListener('keydown', toggleLauncherSections);
+  }, [hasModalOpen, activeCustomApp, contactsOpen, pleskTerminalOpen, presentationMode, isPhone, shortcutBindings]);
+
+
+  const websiteDocked = Boolean(activeCustomApp?.docked) && !isPhone && !presentationMode;
+  // Opening a folder or file must reveal it instead of leaving it behind the web view.
+  useEffect(() => { setActiveCustomApp(null); }, [activeFolder?.id, activeFile?.id]);
+  useEffect(() => { if (websiteDocked) setSidebarDrawerOpen(false); }, [websiteDocked, activeCustomApp]);
+
+  const launcherProps = { activeUrl: activeCustomApp?.url, apps: launcherApps, placements, expandedSections: expandedLauncherSections, sectionsOrder: launcherSectionOrder, onReorderSections: reorderLauncherSections, onSection: (section) => setExpandedLauncherSections(current => toggleSidebarSection(current, section)), onAdd: addCustomApp, onOpen: (app) => { openWebsite(app.url || app.href, app.name); setSidebarDrawerOpen(false); }, onMove: moveAppSection, onReorder: reorderLauncher, onRemove: removeCustomApp, status: customAppsSyncStatus === 'saved' ? placementsStatus : customAppsSyncStatus };
+
   // Props geteilt zwischen der festen Desktop-Sidebar und der mobilen Drawer-Variante
   const sidebarProps = {
+    appNavigation: isPhone ? <AppLauncherCards {...launcherProps} instanceId="drawer" /> : null,
+    showCustomApps: false,
+    customApps,
+    customAppsSyncStatus,
+    onAddCustomApp: addCustomApp,
+    onOpenCustomApp: (app) => openWebsite(app.url, app.name),
+    onRemoveCustomApp: removeCustomApp,
     subject,
     subjects: isMobile ? [] : SUBJECTS,
     showSubjects: !isMobile,
@@ -1324,6 +1241,7 @@ export default function App({ onLogout }) {
         tabIndex={-1}
         draggable={false}
       />
+      <OfflineStatusBar />
       <div className={hasDepthModalOpen ? 'lm-depth-scene' : ''} style={{ display: 'contents' }}>
       {/* Workspace navigation — preserves the original visual language without restoring archived subject navigation. */}
       {!presentationMode && headerVisible && <header className={`lm-tabbar${isPhone ? ' lm-phone-focus-header' : ''}${isPhone && !phoneHeaderVisible ? ' is-collapsed' : ''}`} aria-label="Hauptnavigation">
@@ -1337,28 +1255,29 @@ export default function App({ onLogout }) {
         )}
         {isMobile && (
           <nav className="lm-mobile-header-apps" aria-label="Direkte App-Links">
-            <a href="https://miro.com/app/board/uXjVHNOkJ6I=/?share_link_id=189842556230" target="_blank" rel="noopener noreferrer" className="lm-mobile-header-app lm-mobile-header-app--miro" aria-label="Miro in neuem Tab öffnen" title="Miro in neuem Tab öffnen" data-app-name="Miro">
-              <img src="/assets/icons/miro.png" className="lm-topbar-brand-icon" alt="" aria-hidden="true" /><span className="lm-mobile-header-app-label">Miro</span>
+            <button type="button" className="lm-icon-host lm-mobile-header-app" aria-label="Kontakte öffnen" title="Kontakte öffnen" onClick={() => setContactsOpen(true)}><HeaderIcon name="contacts" /></button>
+            <a href="https://miro.com/app/board/uXjVHNOkJ6I=/?share_link_id=189842556230" target="_blank" rel="noopener noreferrer" className="lm-icon-host lm-mobile-header-app lm-mobile-header-app--miro" aria-label="Miro öffnen" title="Miro öffnen" data-app-name="Miro">
+              <HeaderIcon name="miro" /><span className="lm-mobile-header-app-label">Miro</span>
             </a>
-            <a href="https://www.notion.so/acabreraes/Q1-Apuntes-36d29f35ce65804bb227ea3b08dbfc0e?source=copy_link" target="_blank" rel="noopener noreferrer" className="lm-mobile-header-app lm-mobile-header-app--notion" aria-label="Notion in neuem Tab öffnen" title="Notion in neuem Tab öffnen" data-app-name="Notion">
-              <img src="/assets/icons/notion.png" className="lm-topbar-brand-icon" alt="" aria-hidden="true" /><span className="lm-mobile-header-app-label">Notion</span>
+            <a href="https://www.notion.so/acabreraes/Q1-Apuntes-36d29f35ce65804bb227ea3b08dbfc0e?source=copy_link" target="_blank" rel="noopener noreferrer" className="lm-icon-host lm-mobile-header-app lm-mobile-header-app--notion" aria-label="Notion öffnen" title="Notion öffnen" data-app-name="Notion">
+              <HeaderIcon name="notion" /><span className="lm-mobile-header-app-label">Notion</span>
             </a>
-            <a href={IDOCEO_APP_URL} className="lm-mobile-header-app lm-mobile-header-app--idoceo" aria-label="iDoceo in der installierten App öffnen" title="iDoceo öffnen" data-app-name="iDoceo">
-              <img src="/assets/idoceo-icon.png" className="lm-idoceo-glyph" alt="" aria-hidden="true" /><span className="lm-mobile-header-app-label">iDoceo</span>
+            <a href={IDOCEO_APP_URL} className="lm-icon-host lm-mobile-header-app lm-mobile-header-app--idoceo" aria-label="iDoceo in der installierten App öffnen" title="iDoceo öffnen" data-app-name="iDoceo">
+              <HeaderIcon name="idoceo" /><span className="lm-mobile-header-app-label">iDoceo</span>
             </a>
-            <a href={WEB_UNTIS_URL} target="_blank" rel="noopener noreferrer" className="lm-mobile-header-app lm-mobile-header-app--webuntis" aria-label="WebUntis in neuem Tab öffnen" title="WebUntis in neuem Tab öffnen" data-app-name="WebUntis">
-              <span className="lm-webuntis-glyph" aria-hidden="true">W</span><span className="lm-mobile-header-app-label">WebUntis</span>
+            <a href={WEB_UNTIS_URL} target="_blank" rel="noopener noreferrer" className="lm-icon-host lm-mobile-header-app lm-mobile-header-app--webuntis" aria-label="WebUntis öffnen" title="WebUntis öffnen" data-app-name="WebUntis">
+              <HeaderIcon name="webuntis" /><span className="lm-mobile-header-app-label">WebUntis</span>
             </a>
             {!isPhone && (
               <button
-                className="lm-mobile-header-app lm-mobile-materials-trigger"
+                className="lm-icon-host lm-mobile-header-app lm-mobile-materials-trigger"
                 type="button"
                 onClick={() => setSidebarDrawerOpen(true)}
                 aria-label="Materialien und Fächer öffnen"
                 title="Materialien und Fächer öffnen"
                 aria-expanded={sidebarDrawerOpen}
               >
-                <span aria-hidden="true">☰</span>
+                <HeaderIcon name="menu" />
               </button>
             )}
           </nav>
@@ -1366,66 +1285,39 @@ export default function App({ onLogout }) {
         {isPhone && (
           <nav className="lm-phone-header-utilities" aria-label="Schnellzugriffe">
             <button
-              className="lm-phone-menu-trigger"
+              className="lm-phone-menu-trigger lm-icon-host"
               type="button"
-              onClick={() => setSidebarDrawerOpen(true)}
-              aria-label="Materialien und Fächer öffnen"
-              title="Materialien und Fächer öffnen"
-              aria-expanded={sidebarDrawerOpen}
+              onClick={() => setMoreSheetOpen(true)}
+              aria-label="Menü öffnen"
+              aria-haspopup="dialog"
+              aria-expanded={moreSheetOpen}
+              aria-controls="lm-mobile-more-sheet"
             >
-              <span aria-hidden="true">☰</span>
+              <HeaderIcon name="menu" />
+              <span>Menü</span>
             </button>
-            <button
-              className="lm-phone-app-rail-toggle"
-              type="button"
-              onClick={() => setAppRailVisible((visible) => !visible)}
-              aria-label={appRailVisible ? 'App-Leiste ausblenden' : 'App-Leiste einblenden'}
-              title={appRailVisible ? 'App-Leiste ausblenden' : 'App-Leiste einblenden'}
-              aria-expanded={appRailVisible}
-            >
-              <span aria-hidden="true">▦</span>
-            </button>
-            <button
-              className="lm-phone-header-toggle"
-              type="button"
-              onClick={() => setPhoneHeaderVisible(false)}
-              aria-label="Kopfzeile ausblenden"
-              title="Kopfzeile ausblenden"
-            >
-              <span aria-hidden="true">⌃</span>
-            </button>
-            <a
-              href={LOGINEO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="lm-phone-logineo"
-              aria-label="Logineo-Schulportal in neuem Tab öffnen"
-              title="Logineo-Schulportal öffnen"
-            >
-              <img src={LOGINEO_LOGO_URL} className="lm-logineo-logo" alt="" aria-hidden="true" />
-            </a>
           </nav>
         )}
         <nav className="lm-desktop-primary-nav lm-workspace-primary-nav" aria-label="Primäre Navigation">
           {[
-            ['today', '⌂', 'Heute', () => navigateToView('today')],
-            ['schedule', <svg key="schedule-icon" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" strokeWidth="1.4"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3M5 9h2M9 9h2M5 11.5h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>, 'Stundenplan', () => navigateToView('schedule')],
-            ['quick-access', '▣', 'Schnellzugriff', () => navigateToView('quick-access')],
-            ['appointments', <svg key="appointments-icon" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" strokeWidth="1.4"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/><circle cx="5.5" cy="10" r="1" fill="currentColor"/><circle cx="10.5" cy="10" r="1" fill="currentColor"/></svg>, 'Termine', () => navigateToView('appointments')],
-            ['klausurplan', <svg key="exam-plan-icon" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h6l2 2V13.5H4z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M10 2.5v2h2M6 7h4M6 9.5h4M6 12h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>, 'Klausurplan', () => navigateToView('klausurplan')],
-          ].map(([id, icon, label, onClick]) => {
+            ['today', 'Heute', () => navigateToView('today')],
+            ['schedule', 'Stundenplan', () => navigateToView('schedule')],
+            ['contacts', 'Kontakte', () => setContactsOpen(true)],
+            ['appointments', 'Termine', () => navigateToView('appointments')],
+            ['klausurplan', 'Klausurplan', () => navigateToView('klausurplan')],
+          ].map(([id, label, onClick]) => {
             const active = viewMode === id;
-            return <button key={id} type="button" onClick={onClick} className={`lm-spring lm-workspace-nav-item${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} title={label}><span aria-hidden="true">{icon}</span><span>{label}</span></button>;
+            return <button key={id} type="button" onClick={onClick} className={`lm-spring lm-icon-host lm-workspace-nav-item${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} title={label}><HeaderIcon name={id} /><span>{label}</span></button>;
           })}
-          <a href={ONE_NOTE_APP_URL} className="lm-spring lm-workspace-nav-item lm-topbar-onenote" aria-label="OneNote in der installierten App öffnen" title="In OneNote-App öffnen" data-app-name="OneNote"><span className="lm-onenote-glyph" aria-hidden="true">N</span><span>OneNote</span></a>
-          <a href={IDOCEO_APP_URL} className="lm-spring lm-workspace-nav-item lm-topbar-idoceo" aria-label="iDoceo in der installierten App öffnen" title="In iDoceo-App öffnen" data-app-name="iDoceo"><img src="/assets/idoceo-icon.png" className="lm-idoceo-glyph" alt="" aria-hidden="true" /><span>iDoceo</span></a>
-          <a href="https://www.notion.so/acabreraes/Q1-Apuntes-36d29f35ce65804bb227ea3b08dbfc0e?source=copy_link" target="_blank" rel="noopener noreferrer" className="lm-spring lm-workspace-nav-item lm-topbar-notion" aria-label="Notion in neuem Tab öffnen" title="Notion in neuem Tab öffnen" data-app-name="Notion"><img src="/assets/icons/notion.png" alt="" aria-hidden="true" className="lm-topbar-brand-icon" /><span>Notion</span></a>
-          <a href="https://miro.com/app/board/uXjVHNOkJ6I=/?share_link_id=189842556230" target="_blank" rel="noopener noreferrer" className="lm-spring lm-workspace-nav-item lm-topbar-miro" aria-label="Miro in neuem Tab öffnen" title="Miro in neuem Tab öffnen" data-app-name="Miro"><img src="/assets/icons/miro.png" alt="" aria-hidden="true" className="lm-topbar-brand-icon" /><span>Miro</span></a>
-          <a href={WEB_UNTIS_URL} target="_blank" rel="noopener noreferrer" className="lm-spring lm-workspace-nav-item lm-topbar-webuntis" aria-label="WebUntis in neuem Tab öffnen" title="WebUntis in neuem Tab öffnen" data-app-name="WebUntis"><span className="lm-webuntis-glyph" aria-hidden="true">W</span><span className="lm-topbar-webuntis-label">WebUntis</span></a>
-          <a href={LOGINEO_URL} target="_blank" rel="noopener noreferrer" className="lm-spring lm-workspace-nav-item lm-topbar-logineo" aria-label="Logineo-Schulportal in neuem Tab öffnen" title="Logineo-Schulportal öffnen" data-app-name="Logineo-Schulportal"><img src={LOGINEO_LOGO_URL} className="lm-topbar-brand-icon lm-logineo-logo" alt="" aria-hidden="true" /><span className="lm-topbar-logineo-label" aria-hidden="true">Logineo</span></a>
+          <a href={ONE_NOTE_APP_URL} className="lm-spring lm-icon-host lm-workspace-nav-item lm-topbar-onenote" aria-label="OneNote in der installierten App öffnen" title="In OneNote-App öffnen" data-app-name="OneNote"><HeaderIcon name="onenote" /><span>OneNote</span></a>
+          <a href={IDOCEO_APP_URL} className="lm-spring lm-icon-host lm-workspace-nav-item lm-topbar-idoceo" aria-label="iDoceo in der installierten App öffnen" title="In iDoceo-App öffnen" data-app-name="iDoceo"><HeaderIcon name="idoceo" /><span>iDoceo</span></a>
+          <a href="https://www.notion.so/acabreraes/Q1-Apuntes-36d29f35ce65804bb227ea3b08dbfc0e?source=copy_link" target="_blank" rel="noopener noreferrer" className="lm-spring lm-icon-host lm-workspace-nav-item lm-topbar-notion" aria-label="Notion öffnen" title="Notion öffnen" data-app-name="Notion"><HeaderIcon name="notion" /><span>Notion</span></a>
+          <a href="https://miro.com/app/board/uXjVHNOkJ6I=/?share_link_id=189842556230" target="_blank" rel="noopener noreferrer" className="lm-spring lm-icon-host lm-workspace-nav-item lm-topbar-miro" aria-label="Miro öffnen" title="Miro öffnen" data-app-name="Miro"><HeaderIcon name="miro" /><span>Miro</span></a>
+          <a href={WEB_UNTIS_URL} target="_blank" rel="noopener noreferrer" className="lm-spring lm-icon-host lm-workspace-nav-item lm-topbar-webuntis" aria-label="WebUntis öffnen" title="WebUntis öffnen" data-app-name="WebUntis"><HeaderIcon name="webuntis" /><span className="lm-topbar-webuntis-label">WebUntis</span></a>
+          <a href={LOGINEO_URL} target="_blank" rel="noopener noreferrer" className="lm-spring lm-icon-host lm-workspace-nav-item lm-topbar-logineo" aria-label="Logineo-Schulportal öffnen" title="Logineo-Schulportal öffnen" data-app-name="Logineo-Schulportal"><HeaderIcon name="logineo" /><span className="lm-topbar-logineo-label" aria-hidden="true">Logineo</span></a>
         </nav>
         <div className="lm-desktop-trailing-group">
-          <div className="lm-topbar-tools">
+          <div className="lm-topbar-tools"><button type="button" className="lm-presentify-header-launch lm-icon-host" aria-label="Präsentieren starten" title="Presentify öffnen" onClick={() => window.dispatchEvent(new Event('lm-presentify-open'))}><HeaderIcon name="present" /><span>Präsentieren</span></button>
             <WorkspaceToolsMenu
               onRandomizer={() => setRandomizerOpenRequest((request) => request + 1)}
               onReflection={() => navigateToView('reflection')}
@@ -1436,6 +1328,9 @@ export default function App({ onLogout }) {
               onShortLink={() => setShortLinkOpen(true)}
               onBugChecklist={() => setBugChecklistOpen(true)}
               onLogout={onLogout}
+              smartboardMode={smartboardMode}
+              smartboardActive={smartboardActive}
+              onSmartboardModeChange={cycleSmartboardMode}
             />
           </div>
         </div>
@@ -1503,11 +1398,10 @@ export default function App({ onLogout }) {
         {/* Keep the external app rail available on every form factor. On phones
             it becomes a compact, scrollable icon sidebar; the material/folder
             sidebar remains in its existing drawer. */}
-        {!presentationMode && appRailVisible && <DesktopAppRail />}
+        {!presentationMode && appRailVisible && <AppLauncherRail {...launcherProps} onCompactSection={(section) => { setExpandedLauncherSections(current => new Set([...current, section])); setSidebarDrawerOpen(true); }} />}
+        {websiteDocked && <WebsiteViewer app={activeCustomApp} docked railVisible={appRailVisible} onClose={closeWebsite} />}
         {viewMode === 'today' ? (
           <TodayDashboard />
-        ) : viewMode === 'quick-access' ? (
-          <Suspense fallback={<div style={{ padding: 24 }}>Laden…</div>}><QuickAccess /></Suspense>
         ) : viewMode === 'reflection' ? (
           <ReflectionBoard onPresentationChange={handleReflectionPresentationChange} />
         ) : viewMode === 'klausurplan' ? (
@@ -1608,7 +1502,7 @@ export default function App({ onLogout }) {
                 <path d="M18 24V10M11 17l7-7 7 7M6 28v3a1 1 0 0 0 1 1h22a1 1 0 0 0 1-1v-3"
                   stroke={accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
-              <span style={{ fontSize: 15, fontWeight: 600, color: accent }}>
+              <span style={{ fontSize: 15, fontWeight: 600, color: ink(accent) }}>
                 {dropUploading
                   ? t(dropUploading.failed ? 'toast.drop_overlay_error' : 'toast.drop_overlay', {
                     done: dropUploading.done,
@@ -1696,7 +1590,7 @@ export default function App({ onLogout }) {
                       aria-label="Neue Stunde planen"
                       style={{
                         marginLeft: 8, height: 26, padding: '0 12px',
-                        border: `1px solid ${accent}66`, borderRadius: 6, background: 'transparent', color: accent,
+                        border: `1px solid ${accent}66`, borderRadius: 6, background: 'transparent', color: ink(accent),
                         fontSize: 11, fontWeight: 700, cursor: 'pointer',
                         display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'inherit',
                       }}
@@ -1720,7 +1614,7 @@ export default function App({ onLogout }) {
                         }}
                       >
                         <span style={{ minWidth: 0 }}>
-                          <span style={{ display: 'block', fontSize: 10, fontWeight: 800, letterSpacing: .7, textTransform: 'uppercase', color: accent }}>Geplante Unterrichtsstunde</span>
+                          <span style={{ display: 'block', fontSize: 10, fontWeight: 800, letterSpacing: .7, textTransform: 'uppercase', color: ink(accent) }}>Geplante Unterrichtsstunde</span>
                           <strong style={{ display: 'block', marginTop: 3, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{lesson.title}</strong>
                           <span style={{ display: 'block', marginTop: 3, fontSize: 11, color: 'var(--c-text-2)' }}>{lesson.class_name || activeFolder.group_name} · {lesson.lesson_date ? new Date(`${lesson.lesson_date}T00:00:00`).toLocaleDateString('de-DE') : 'ohne Datum'}</span>
                         </span>
@@ -1740,7 +1634,7 @@ export default function App({ onLogout }) {
                           aria-expanded={!previewCollapsed}
                           aria-controls="lm-file-preview-pane"
                           title={previewCollapsed ? 'Vorschau anzeigen' : 'Vorschau ausblenden'}
-                          style={{ height: 24, padding: '0 10px', border: '1px solid var(--c-border)', borderRadius: 6, background: previewCollapsed ? `${accent}12` : 'transparent', color: previewCollapsed ? accent : 'var(--c-text-2)', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}
+                          style={{ height: 24, padding: '0 10px', border: '1px solid var(--c-border)', borderRadius: 6, background: previewCollapsed ? `${accent}12` : 'transparent', color: previewCollapsed ? ink(accent) : 'var(--c-text-2)', fontSize: 11, cursor: 'pointer', fontFamily: 'inherit' }}
                         >
                           {previewCollapsed ? 'Vorschau anzeigen' : 'Vorschau ausblenden'}
                         </button>
@@ -2135,6 +2029,9 @@ export default function App({ onLogout }) {
                   onShortLink={() => setShortLinkOpen(true)}
                   onBugChecklist={() => setBugChecklistOpen(true)}
                   onLogout={onLogout}
+                  smartboardMode={smartboardMode}
+                  smartboardActive={smartboardActive}
+                  onSmartboardModeChange={cycleSmartboardMode}
                   onSelection={() => setSidebarDrawerOpen(false)}
                   mobile
                 />
@@ -2155,17 +2052,19 @@ export default function App({ onLogout }) {
       {!presentationMode && isMobile && (
         <MobileBottomNav
           accent={accent}
-          active={moreSheetOpen || viewMode === 'quick-access' ? 'more' : viewMode === 'schedule' ? 'schedule' : viewMode === 'reflection' ? 'reflection' : 'today'}
+          active={moreSheetOpen || (isPhone && viewMode === 'reflection') ? 'more' : viewMode === 'schedule' ? 'schedule' : viewMode === 'reflection' ? 'reflection' : 'today'}
           items={[
             { id: 'today', label: 'Heute', icon: navIcons.subjects, onClick: () => { navigateToView('today'); closeFolderView(); } },
             { id: 'schedule', label: t('schedule.title'), icon: navIcons.schedule, onClick: () => navigateToView('schedule') },
-            { id: 'reflection', label: 'Reflexion', icon: <span aria-hidden="true">🧳</span>, onClick: () => navigateToView('reflection') },
+            !isPhone && { id: 'reflection', label: 'Reflexion', icon: <span aria-hidden="true">🧳</span>, onClick: () => navigateToView('reflection') },
             { id: 'more', label: t('mobile.more'), icon: navIcons.more, onClick: () => setMoreSheetOpen(true) },
-          ]}
+          ].filter(Boolean)}
         />
       )}
+      {activeCustomApp && !websiteDocked && <WebsiteViewer app={activeCustomApp} onClose={closeWebsite} />}
       </div>
 
+      {contactsOpen && !presentationMode && <Suspense fallback={null}><Contacts onClose={() => setContactsOpen(false)} /></Suspense>}
       <MobileMoreSheet
         open={isMobile && !presentationMode && moreSheetOpen}
         onClose={() => setMoreSheetOpen(false)}
@@ -2173,9 +2072,16 @@ export default function App({ onLogout }) {
         accent={accent}
         isDark={isDark}
         toggleTheme={toggleTheme}
+        smartboardMode={smartboardMode}
+        smartboardActive={smartboardActive}
+        cycleSmartboardMode={cycleSmartboardMode}
         onExams={() => setExamBoardOpen(true)}
-        onQuickAccess={() => navigateToView('quick-access')}
-        onWorksheet={() => setWorksheetGenOpen(true)}
+        onContacts={() => setContactsOpen(true)}
+        onMaterials={isPhone ? () => setSidebarDrawerOpen(true) : undefined}
+        onToggleAppRail={isPhone ? () => setAppRailVisible((visible) => !visible) : undefined}
+        appRailVisible={appRailVisible}
+        onLogineo={isPhone ? () => openWebsite(LOGINEO_URL, 'Logineo') : undefined}
+        onHideHeader={isPhone ? () => setPhoneHeaderVisible(false) : undefined}
         onUpload={() => setUploadOpen(true)}
         uploadDisabled={!activeFolder}
         onBugChecklist={() => setBugChecklistOpen(true)}
@@ -2188,7 +2094,7 @@ export default function App({ onLogout }) {
         onRandomizer={() => setRandomizerOpenRequest((request) => request + 1)}
         onReflection={() => navigateToView('reflection')}
         onIdoceo={() => { window.location.href = IDOCEO_APP_URL; }}
-        onUntis={() => window.open(WEB_UNTIS_URL, '_blank', 'noopener,noreferrer')}
+        onUntis={() => openWebsite(WEB_UNTIS_URL, 'WebUntis')}
         onLogout={onLogout}
         showTeacherLinks
       />
@@ -2338,7 +2244,7 @@ export default function App({ onLogout }) {
         onClose={() => setGlobalSearchOpen(false)}
         onNavigate={handleGlobalNavigate}
       />
-      {keyboardHelpOpen && <KeyboardHelp onClose={() => setKeyboardHelpOpen(false)} />}
+      {keyboardHelpOpen && <KeyboardHelp onClose={() => setKeyboardHelpOpen(false)} userKey={userKey} />}
       {examBoardOpen && <ExamBoard onDismiss={() => setExamBoardOpen(false)} />}
 
       {toast && (
@@ -2406,6 +2312,7 @@ function HeroQrOverlay({ link, onClose }) {
 
   useEffect(() => {
     const onKey = (e) => {
+      if (presentationOwnsInput(e)) return;
       if (e.key === 'Escape') onClose?.();
     };
     document.addEventListener('keydown', onKey);
@@ -2468,7 +2375,8 @@ function LegacyTeachingMode({ folder, files, links, accent, t, onClose }) {
   const current = active || visibleFiles[0] || null;
 
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    const onKey = (e) => {
+      if (presentationOwnsInput(e)) return; if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -2478,7 +2386,7 @@ function LegacyTeachingMode({ folder, files, links, accent, t, onClose }) {
       <aside style={{ borderRight: '1px solid var(--c-border)', background: 'var(--c-surface)', padding: 18, overflow: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 18 }}>
           <div>
-            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.8, textTransform: 'uppercase', color: accent }}>{t('teach.mode')}</div>
+            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.8, textTransform: 'uppercase', color: ink(accent) }}>{t('teach.mode')}</div>
             <h2 style={{ margin: '4px 0 0', fontSize: 20, letterSpacing: -0.4 }}>{folder.name}</h2>
           </div>
           <button onClick={onClose} style={{ width: 30, height: 30, border: '1px solid var(--c-border)', borderRadius: 8, background: 'transparent', color: 'var(--c-text-2)', cursor: 'pointer' }}>×</button>
@@ -2501,7 +2409,7 @@ function LegacyTeachingMode({ folder, files, links, accent, t, onClose }) {
         {links.length > 0 && (
           <section>
             <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--c-text-3)', letterSpacing: 0.7, textTransform: 'uppercase', marginBottom: 6 }}>{t('table.links_section')}</div>
-            {links.map((link) => <a key={link.id} href={link.url} target="_blank" rel="noreferrer" style={{ display: 'block', padding: '8px 0', color: accent, fontSize: 12, fontWeight: 700 }}>{link.title}</a>)}
+            {links.map((link) => <a key={link.id} href={link.url} target="_blank" rel="noreferrer" style={{ display: 'block', padding: '8px 0', color: ink(accent), fontSize: 12, fontWeight: 700 }}>{link.title}</a>)}
           </section>
         )}
       </aside>
@@ -2519,6 +2427,7 @@ function LegacyTeachingMode({ folder, files, links, accent, t, onClose }) {
 
 function WelcomeView({ subject, folders, foldersLoading, onFolderSelect, onFolderHover, keyboardMarkedFolderId, onNewFolder, onMoveFolder, t }) {
   const accent = subject.color;
+  const subjectLabel = subject.id === 'workspace' ? subject.name : t('subject.' + subject.id);
   const orderedFolders = [...folders].sort((a, b) =>
     ((a.sort_order || 0) - (b.sort_order || 0)) || compareFolderNames(a, b)
   );
@@ -2526,16 +2435,22 @@ function WelcomeView({ subject, folders, foldersLoading, onFolderSelect, onFolde
     <div className="lm-folder-overview" style={{ padding: '32px 28px' }}>
       <div className="lm-folder-overview-heading" style={{ marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: 8, background: accent,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <span style={{ color: '#fff', fontSize: 14, fontWeight: 700 }}>
-              {subject.short}
+          {SUBJECT_COVERS[subject.id] ? (
+            <span className="lm-subject-badge" style={{ '--subject-accent': accent }} aria-hidden="true">
+              <img src={SUBJECT_COVERS[subject.id].badge} alt="" draggable={false} />
             </span>
-          </div>
+          ) : (
+            <div style={{
+              width: 32, height: 32, borderRadius: 8, background: accent,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <span style={{ color: '#fff', fontSize: 14, fontWeight: 700 }}>
+                {subject.short}
+              </span>
+            </div>
+          )}
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: -0.4, color: 'var(--c-text)' }}>
-            {t('subject.' + subject.id)}
+            {subjectLabel}
           </h1>
         </div>
         <p style={{ fontSize: 13, color: 'var(--c-text-2)', margin: 0 }}>
@@ -2565,7 +2480,7 @@ function WelcomeView({ subject, folders, foldersLoading, onFolderSelect, onFolde
           <div style={{ fontSize: 32, marginBottom: 12 }}>📂</div>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--c-text)', marginBottom: 6 }}>{t('folders.no_folders_title')}</div>
           <div style={{ fontSize: 13, color: 'var(--c-text-2)', marginBottom: 20 }}>
-            {t('folders.no_folders_hint', { subject: t('subject.' + subject.id) })}
+            {t('folders.no_folders_hint', { subject: subjectLabel })}
           </div>
           <button
             onClick={onNewFolder}
@@ -2618,51 +2533,32 @@ const SUBJECT_COVERS = {
   spanisch: {
     gradient: 'linear-gradient(145deg, #7c2d12 0%, #c2410c 38%, #ea580c 68%, #fb923c 100%)',
     orb1: 'rgba(251,146,60,0.25)', orb2: 'rgba(124,45,18,0.4)',
-    icon: (
-      <svg width="44" height="44" viewBox="0 0 44 44" fill="none">
-        <path d="M6 8h24a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H16l-6 6v-6H6a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z"
-          fill="rgba(255,255,255,0.18)" stroke="rgba(255,255,255,0.5)" strokeWidth="1.4"/>
-        <path d="M22 8v24M6 8l8 12 8-12" stroke="rgba(255,255,255,0.3)" strokeWidth="1.2" strokeLinecap="round"/>
-        <circle cx="34" cy="12" r="7" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2"/>
-        <path d="M31 12h6M34 9v6" stroke="rgba(255,255,255,0.6)" strokeWidth="1.4" strokeLinecap="round"/>
-      </svg>
-    ),
+    image: coverSpanisch,
+    badge: badgeSpanisch,
   },
   informatik: {
     gradient: 'linear-gradient(145deg, #0f2150 0%, #1d4ed8 40%, #3b82f6 72%, #22d3ee 110%)',
     orb1: 'rgba(34,211,238,0.2)', orb2: 'rgba(15,33,80,0.5)',
-    icon: (
-      <svg width="48" height="36" viewBox="0 0 48 36" fill="none">
-        <path d="M14 8L4 18l10 10" stroke="rgba(255,255,255,0.7)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-        <path d="M34 8l10 10-10 10" stroke="rgba(255,255,255,0.7)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-        <path d="M28 4L20 32" stroke="rgba(255,255,255,0.45)" strokeWidth="1.8" strokeLinecap="round"/>
-      </svg>
-    ),
+    image: coverInformatik,
+    badge: badgeInformatik,
   },
   sport: {
     gradient: 'linear-gradient(145deg, #14532d 0%, #15803d 40%, #16a34a 70%, #4ade80 110%)',
     orb1: 'rgba(74,222,128,0.2)', orb2: 'rgba(20,83,45,0.45)',
-    icon: (
-      <svg width="44" height="44" viewBox="0 0 44 44" fill="none">
-        <circle cx="22" cy="22" r="15" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5"/>
-        <path d="M22 7c0 0-5 6-5 15s5 15 5 15" stroke="rgba(255,255,255,0.35)" strokeWidth="1.3"/>
-        <path d="M7 22h30" stroke="rgba(255,255,255,0.35)" strokeWidth="1.3"/>
-        <path d="M10 12c4 2 8 3 12 3s8-1 12-3M10 32c4-2 8-3 12-3s8 1 12 3"
-          stroke="rgba(255,255,255,0.3)" strokeWidth="1.2" strokeLinecap="round"/>
-      </svg>
-    ),
+    image: coverSport,
+    badge: badgeSport,
+  },
+  mathematik: {
+    gradient: 'linear-gradient(145deg, #172554 0%, #1e40af 40%, #2563eb 72%, #7dd3fc 112%)',
+    orb1: 'rgba(125,211,252,0.24)', orb2: 'rgba(23,37,84,0.45)',
+    image: coverMathematik,
+    badge: coverMathematik,
   },
   klasse: {
     gradient: 'linear-gradient(145deg, #3b0764 0%, #7c3aed 42%, #9333ea 70%, #c084fc 110%)',
     orb1: 'rgba(192,132,252,0.22)', orb2: 'rgba(59,7,100,0.45)',
-    icon: (
-      <svg width="46" height="40" viewBox="0 0 46 40" fill="none">
-        <path d="M23 4L2 16l21 12 21-12z" fill="rgba(255,255,255,0.18)" stroke="rgba(255,255,255,0.55)" strokeWidth="1.4" strokeLinejoin="round"/>
-        <path d="M8 22v10c0 0 5 6 15 6s15-6 15-6V22" stroke="rgba(255,255,255,0.45)" strokeWidth="1.4" strokeLinecap="round"/>
-        <path d="M40 16v12" stroke="rgba(255,255,255,0.4)" strokeWidth="1.4" strokeLinecap="round"/>
-        <circle cx="40" cy="30" r="2.5" fill="rgba(255,255,255,0.5)"/>
-      </svg>
-    ),
+    image: coverKlasse,
+    badge: coverKlasse,
   },
 };
 
@@ -2764,9 +2660,7 @@ function FolderCard({ folder, accent, selected = false, onClick, onHover, onMove
             pointerEvents: 'none',
           }} />
           {/* Icon */}
-          <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {cover.icon}
-          </div>
+          <img src={cover.image} alt="" aria-hidden="true" draggable={false} className="lm-folder-card-model" />
           {/* Group label badge */}
           <div className="lm-folder-card-group" style={{
             position: 'absolute', bottom: 8, left: 10,

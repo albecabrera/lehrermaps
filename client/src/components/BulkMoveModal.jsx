@@ -1,5 +1,6 @@
+import { ink } from '../lib/ink';
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 
 export default function BulkMoveModal({ files, folders, targetId, onTargetChange, onConfirm, onClose, accent, t }) {
@@ -73,7 +74,7 @@ export default function BulkMoveModal({ files, folders, targetId, onTargetChange
                   display: 'flex', alignItems: 'center', gap: 10,
                   background: on ? `${accent}14` : 'transparent',
                   border: 'none', cursor: 'pointer',
-                  fontFamily: 'inherit', color: on ? accent : 'var(--c-text)',
+                  fontFamily: 'inherit', color: on ? ink(accent) : 'var(--c-text)',
                   fontSize: 12, fontWeight: on ? 600 : 400,
                   transition: 'background .1s',
                 }}
@@ -83,7 +84,7 @@ export default function BulkMoveModal({ files, folders, targetId, onTargetChange
                 <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {folder.name}
                 </span>
-                <span style={{ fontSize: 10, color: on ? accent : 'var(--c-text-3)' }}>
+                <span style={{ fontSize: 10, color: on ? ink(accent) : 'var(--c-text-3)' }}>
                   {folder.subject}
                 </span>
                 {on && (

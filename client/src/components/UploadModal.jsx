@@ -1,5 +1,6 @@
+import { ink } from '../lib/ink';
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal } from '../lib/workspaceSurface';
 import { fileKindColor, detectKind } from '../constants/structure';
 import { SUPPORTED_TYPES } from '../constants/structure';
 import { useLang } from '../contexts/LangContext';
@@ -155,7 +156,7 @@ export default function UploadModal({ open, onClose, accent, targetFolder, onUpl
                 {dragOver ? t('modal.upload.drop_active') : t('modal.upload.drop')}
               </div>
               <div style={{ fontSize: 12, color: 'var(--c-text-2)' }}>
-                <span style={{ color: accent, fontWeight: 600 }}>{t('modal.upload.browse')}</span>
+                <span style={{ color: ink(accent), fontWeight: 600 }}>{t('modal.upload.browse')}</span>
               </div>
               <button
                 type="button"

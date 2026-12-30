@@ -42,7 +42,10 @@ await check('manifest', async () => {
   const response = await get('/manifest.json');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   requireContentType(response, /application\/(manifest\+json|json)/i, '/manifest.json');
-  const manifest = await response.json();
+  const deployedManifest = await response.text();
+  const builtManifest = await fs.readFile(path.join(dist, 'manifest.json'), 'utf8');
+  if (deployedManifest !== builtManifest) throw new Error('deployed manifest differs from client/dist/manifest.json');
+  const manifest = JSON.parse(deployedManifest);
   for (const field of ['name', 'short_name', 'start_url', 'scope', 'display', 'icons']) {
     if (manifest[field] === undefined) throw new Error(`missing ${field}`);
   }
@@ -60,18 +63,18 @@ await check('LehrerMaps app icons', async () => {
   if (!pageResponse.ok) throw new Error(`index.html -> HTTP ${pageResponse.status}`);
   const html = await pageResponse.text();
   for (const expected of [
-    'href="/favicon-v2.ico"',
-    'href="/assets/icons/lehrermaps-v2-favicon-32.png"',
+    'href="/assets/icons/LehrerMaps_logo-16.png"',
+    'href="/assets/icons/LehrerMaps_logo-32.png"',
     'rel="apple-touch-icon-precomposed"',
   ]) {
     if (!html.includes(expected)) throw new Error(`missing ${expected}`);
   }
   const appleTouchIcon = html.match(/<link\b(?=[^>]*\brel="apple-touch-icon")(?:[^>]*\bhref="([^"]+)")[^>]*>/i)?.[1];
   if (!appleTouchIcon) throw new Error('missing Apple touch icon link');
-  if (new URL(appleTouchIcon, baseUrl).pathname !== '/assets/icons/lehrermaps-v2-apple-touch-icon.png') {
+  if (new URL(appleTouchIcon, baseUrl).pathname !== '/assets/icons/LehrerMaps_logo-apple-touch-icon.png') {
     throw new Error(`unexpected Apple touch icon path: ${appleTouchIcon}`);
   }
-  for (const icon of ['/favicon.ico', '/favicon-v2.ico', '/apple-touch-icon.png', '/apple-touch-icon-180x180.png', '/assets/icons/lehrermaps-v2-favicon-32.png', appleTouchIcon]) {
+  for (const icon of ['/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-180x180.png', '/assets/icons/LehrerMaps_logo-16.png', '/assets/icons/LehrerMaps_logo-32.png', appleTouchIcon]) {
     const iconResponse = await get(icon);
     if (!iconResponse.ok) throw new Error(`${icon} -> HTTP ${iconResponse.status}`);
     requireContentType(iconResponse, /^image\//i, icon);
@@ -84,10 +87,32 @@ await check('service worker', async () => {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   requireContentType(response, /javascript|ecmascript/i, '/service-worker.js');
   const source = await response.text();
+  const builtSource = await fs.readFile(path.join(dist, 'service-worker.js'), 'utf8');
+  if (source !== builtSource) throw new Error('deployed service worker differs from client/dist/service-worker.js');
   for (const marker of ["addEventListener('install'", "addEventListener('activate'", "addEventListener('fetch'"]) {
     if (!source.includes(marker)) throw new Error(`missing ${marker}`);
   }
   pass('service worker', 'install/activate/fetch handlers present');
+});
+
+await check('service worker pre-cache', async () => {
+  const source = await fs.readFile(new URL('../client/public/service-worker.js', import.meta.url), 'utf8');
+  const shellSource = source.match(/const APP_SHELL = \[([\s\S]*?)\];/)?.[1];
+  if (!shellSource) throw new Error('missing APP_SHELL');
+  const cachedPaths = new Set(Array.from(shellSource.matchAll(/'([^']+)'/g), ([, value]) => value));
+  const legacyIcon = [...cachedPaths].find((value) => /^\/assets\/icons\/lehrermaps-(?:favicon|icon|apple-touch-icon|v2-|v3-)/.test(value));
+  if (legacyIcon) throw new Error(`legacy icon alias remains in pre-cache: ${legacyIcon}`);
+
+  const manifest = JSON.parse(await fs.readFile(new URL('../client/public/manifest.json', import.meta.url), 'utf8'));
+  const html = await fs.readFile(new URL('../client/index.html', import.meta.url), 'utf8');
+  const activeIcons = new Set([
+    ...manifest.icons.map(({ src }) => src),
+    ...Array.from(html.matchAll(/<link\b[^>]*href="(\/assets\/icons\/[^\"]+)"/g), ([, href]) => href),
+  ]);
+  for (const icon of activeIcons) {
+    if (!cachedPaths.has(icon)) throw new Error(`active icon missing from pre-cache: ${icon}`);
+  }
+  pass('service worker pre-cache', `${activeIcons.size} active icons, no legacy aliases`);
 });
 
 await check('cache headers', async () => {
