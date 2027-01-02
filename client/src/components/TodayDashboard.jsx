@@ -1,3 +1,4 @@
+import './TodayFocus.css';
 import { useEffect, useRef, useState } from 'react';
 import { getTodayDashboard, saveTodayDashboardTasks } from '../lib/api';
 import { usePendingSync } from '../lib/pendingSync';
@@ -68,10 +69,37 @@ export default function TodayDashboard() {
   const loaded = tasksSync.hydrated;
   const openTasks = tasks.filter((task) => !task.done).length;
   const dueTaskIds = new Set(tasks.filter((task) => isTaskReminderEligible(task, now)).map((task) => task.id));
+  const entry = useRef(null);
+  const commands = useRef(null);
+  const [focusId, setFocusId] = useState(null);
+  const [solo, setSolo] = useState(false);
+  const priority = tasks.find(t => !t.done && t.id === focusId) ?? tasks.find(t => !t.done);
+  const visible = priority ? [priority, ...tasks.filter(t => t !== priority)] : tasks;
+
+  function handleShortcut(event) {
+    if (event.altKey || event.nativeEvent.isComposing || commands.current.open) return;
+    if (event.ctrlKey || event.metaKey) {
+      if (event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        commands.current.showModal();
+      }
+      return;
+    }
+    if (event.key === ' ') event.stopPropagation();
+    if (event.target.matches('input:not([type=checkbox])')) return;
+    if (event.key === 'n') {
+      event.preventDefault();
+      event.stopPropagation();
+      entry.current.focus();
+    }
+  }
+
   const addTask = () => {
     const text = taskText.trim();
-    if (!text) return;
-    setTasks([{ id: `${Date.now()}`, text, done: false }, ...tasks].slice(0, 20));
+    if (!text || !loaded || tasks.length >= 20) return;
+    setSolo(false);
+    setTasks([{ id: `${Date.now()}`, text, done: false }, ...tasks]);
     setTaskText('');
     setTaskAnnouncement('Aufgabe hinzugefügt.');
   };
@@ -107,6 +135,7 @@ export default function TodayDashboard() {
   };
   const toggleTask = (task) => {
     if (editingTaskId === task.id) return;
+    setSolo(false);
     setTasks(toggleTodayTask(tasks, task.id));
     setTaskAnnouncement(task.done ? 'Aufgabe wieder geöffnet und zu den offenen Aufgaben verschoben.' : 'Aufgabe erledigt und ans Ende der Liste verschoben.');
   };
@@ -148,20 +177,38 @@ export default function TodayDashboard() {
         </header>
 
         <div className="lm-today-content">
-          <section id="tasks" className="lm-editorial-card lm-today-tasks" aria-busy={!loaded}>
-            <div className="lm-today-section-header"><div><h2><span className="lm-today-task-kicker">FOKUS</span>Meine Aufgaben</h2></div><span className="lm-task-count">{openTasks}</span></div>
-            <div className="lm-today-task-entry"><input value={taskText} disabled={!loaded} onChange={(e) => setTaskText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addTask()} placeholder="Neue Aufgabe…" aria-label="Neue Aufgabe" /><button disabled={!loaded} onClick={addTask} className="lm-button lm-button-primary" aria-label="Aufgabe hinzufügen">+</button></div>
+          <section id="tasks" onKeyDown={handleShortcut} className="lm-editorial-card lm-today-tasks" aria-busy={!loaded}>
+            <div className="lm-today-section-header"><div><h2><span className="lm-today-task-kicker">FOKUS</span>Meine Aufgaben</h2></div><button className="lm-button" onClick={() => commands.current.showModal()}>Befehle <kbd>⌘ / Strg K</kbd></button></div>
+            <dialog ref={commands} className="lm-focus-menu" aria-label="Aufgabenbefehle" onKeyDown={e => e.stopPropagation()}>
+              <h3>Aufgabenbefehle</h3>
+              <button className="lm-button" onClick={() => { commands.current.close(); entry.current.focus(); }}>Neue Aufgabe · N</button>
+              <p>Mit Tab zur Aufgabe wechseln. Mit F in den Fokus setzen. Mit der Leertaste das Kontrollkästchen umschalten.</p>
+              <button className="lm-button" onClick={() => commands.current.close()}>Schließen · Esc</button>
+            </dialog>
+            <div className="lm-focus-progress">
+              <progress max={tasks.length || 1} value={tasks.length - openTasks} aria-label="Fortschritt" />
+              <span>{tasks.length - openTasks} von {tasks.length} erledigt</span>
+              {priority && <button className="lm-button" disabled={!!editingTaskId} onClick={() => setSolo(!solo)}>{solo ? 'Alle anzeigen' : 'Nur Fokus'}</button>}
+            </div>
+            {tasks.length >= 20 && <p>20 Aufgaben erreicht. Lösche eine Aufgabe, um Platz zu schaffen.</p>}
+            <div className="lm-today-task-entry"><input ref={entry} value={taskText} maxLength="500" disabled={!loaded || tasks.length >= 20} onChange={(e) => setTaskText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addTask()} placeholder="Neue Aufgabe…" aria-label="Neue Aufgabe" /><button disabled={!loaded || tasks.length >= 20} onClick={addTask} className="lm-button lm-button-primary" aria-label="Aufgabe hinzufügen">+</button></div>
             {notificationPermission === 'default' && <button type="button" className="lm-text-button lm-task-notification-button" onClick={requestNotifications}>Benachrichtigungen aktivieren</button>}
             <p className="lm-task-reminder-disclosure">Erinnerungen funktionieren bestmöglich, solange LehrerMaps geöffnet und sichtbar ist. Bei geschlossener oder pausierter App können sie verspätet sein.</p>
             {tasks.length === 0 && <div className="lm-today-empty">Noch keine Aufgaben. Alles bereit.</div>}
             <div className="lm-today-task-list" aria-label="Aufgabenliste">
-              {tasks.map((task) => {
+              {(solo && priority ? [priority] : visible).map((task) => {
                 const editing = editingTaskId === task.id;
-                return <div key={task.id} className={`lm-today-task${editing ? ' is-editing' : ''}`}>
+                return <div key={task.id} onKeyDown={event => {
+                  if (!editing && !task.done && event.key === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                    event.stopPropagation();
+                    setFocusId(task.id);
+                  }
+                }} className={`lm-today-task${task === priority ? ' is-priority' : ''}${editing ? ' is-editing' : ''}`}>
                   <input type="checkbox" disabled={!loaded || editing} checked={task.done} onChange={() => toggleTask(task)} aria-label={`${task.text} als ${task.done ? 'offen' : 'erledigt'} markieren`} />
                   {editing ? <div className="lm-today-task-editor"><input ref={editInputRef} value={editingTaskText} maxLength="500" onChange={(event) => setEditingTaskText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); saveEditingTask(); } if (event.key === 'Escape') { event.preventDefault(); cancelEditingTask(); } }} aria-label="Aufgabentext bearbeiten" /><div className="lm-today-task-due-fields"><label>Datum<input type="date" value={editingTaskDueDate} onChange={(event) => setEditingTaskDueDate(event.target.value)} aria-label="Fälligkeitsdatum" /></label><label>Uhrzeit<input type="time" value={editingTaskDueTime} disabled={!editingTaskDueDate} onChange={(event) => setEditingTaskDueTime(event.target.value)} aria-label="Fälligkeitszeit" /></label><button type="button" className="lm-text-button" onClick={() => { setEditingTaskDueDate(''); setEditingTaskDueTime(''); }}>Termin entfernen</button></div><div className="lm-today-task-editor-actions"><button type="button" className="lm-button lm-button-primary" onClick={saveEditingTask}>Speichern</button><button type="button" className="lm-button" onClick={cancelEditingTask}>Abbrechen</button></div></div> : <span className={`${task.done ? 'is-done' : ''}${dueTaskIds.has(task.id) ? ' is-due' : ''}`} onDoubleClick={(event) => { event.preventDefault(); startEditingTask(task); }} onPointerUp={(event) => { if (event.pointerType !== 'touch') return; const now = Date.now(); const previous = lastTaskTouchRef.current; if (previous.id === task.id && now - previous.at < 400) { lastTaskTouchRef.current = { id: null, at: 0 }; startEditingTask(task); } else { lastTaskTouchRef.current = { id: task.id, at: now }; } }} title="Doppelklicken oder doppeltippen zum Bearbeiten">{task.text}{formatDue(task) && <small className="lm-task-due">{formatDue(task)}{dueTaskIds.has(task.id) ? ' · fällig' : ''}</small>}</span>}
+                  {!editing && !task.done && task !== priority && <button className="lm-icon-button" aria-label={`In den Fokus: ${task.text}`} title="In den Fokus (F)" onClick={() => setFocusId(task.id)}>◎</button>}
                   {!editing && <button type="button" disabled={!loaded} onClick={() => startEditingTask(task)} aria-label={`Aufgabe bearbeiten: ${task.text}`} className="lm-icon-button lm-task-edit-button"><span aria-hidden="true">✎</span></button>}
-                  {!editing && <button type="button" disabled={!loaded} onClick={() => setTasks(tasks.filter((item) => item.id !== task.id))} aria-label={`Aufgabe löschen: ${task.text}`} className="lm-icon-button">×</button>}
+                  {!editing && <button type="button" disabled={!loaded} onClick={() => { setSolo(false); setTasks(tasks.filter((item) => item.id !== task.id)); }} aria-label={`Aufgabe löschen: ${task.text}`} className="lm-icon-button">×</button>}
                 </div>;
               })}
             </div>
