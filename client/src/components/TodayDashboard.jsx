@@ -1,3 +1,4 @@
+import TodayTasks from './TodayTasks';
 import { useMemo, useState } from 'react';
 
 const TASKS_KEY = 'lm_today_tasks';
@@ -16,7 +17,6 @@ export default function TodayDashboard({
   onOpenSubjects, onOpenSchedule, onOpenSearch, onOpenNotes, onUpload,
 }) {
   const [tasks, setTasks] = useState(readTasks);
-  const [taskText, setTaskText] = useState('');
   const [note, setNote] = useState(() => localStorage.getItem(NOTE_PREFIX + todayKey()) || '');
   const deadlines = useMemo(() => folders.filter((folder) => folder.due_at).sort((a, b) => String(a.due_at).localeCompare(String(b.due_at))).slice(0, 4), [folders]);
   const favorites = folders.filter((folder) => folder.is_favorite).slice(0, 4);
@@ -24,13 +24,6 @@ export default function TodayDashboard({
   const persistTasks = (next) => {
     setTasks(next);
     localStorage.setItem(TASKS_KEY, JSON.stringify(next));
-  };
-
-  const addTask = () => {
-    const text = taskText.trim();
-    if (!text) return;
-    persistTasks([{ id: `${Date.now()}`, text, done: false }, ...tasks].slice(0, 20));
-    setTaskText('');
   };
 
   const saveNote = (value) => {
@@ -80,26 +73,7 @@ export default function TodayDashboard({
         </div>
 
         <div className="lm-today-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(280px, .8fr)', gap: 14, alignItems: 'start' }}>
-          <section style={cardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontSize: 15 }}>Meine Aufgaben</h2>
-              <button onClick={onOpenNotes} style={{ ...actionStyle, height: 28, padding: '0 9px', fontSize: 11 }}>Notizen öffnen</button>
-            </div>
-            <div style={{ display: 'flex', gap: 7, marginBottom: 12 }}>
-              <input value={taskText} onChange={(e) => setTaskText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addTask()} placeholder="Neue Aufgabe…" style={{ flex: 1, minWidth: 0, height: 34, border: '1px solid var(--c-border)', borderRadius: 8, padding: '0 10px', background: 'var(--c-bg)', color: 'var(--c-text)', fontFamily: 'inherit', fontSize: 12 }} />
-              <button onClick={addTask} style={{ ...actionStyle, background: 'var(--c-text)', color: 'var(--c-surface)' }}>+</button>
-            </div>
-            {tasks.length === 0 && <div style={{ padding: '18px 0', color: 'var(--c-text-3)', fontSize: 12 }}>Noch keine Aufgaben. Alles bereit. 🎉</div>}
-            <div style={{ display: 'grid', gap: 6 }}>
-              {tasks.map((task) => (
-                <div key={task.id} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0', borderBottom: '1px solid var(--c-border)' }}>
-                  <input type="checkbox" checked={task.done} onChange={() => persistTasks(tasks.map((item) => item.id === task.id ? { ...item, done: !item.done } : item))} />
-                  <span style={{ flex: 1, fontSize: 13, color: task.done ? 'var(--c-text-3)' : 'var(--c-text)', textDecoration: task.done ? 'line-through' : 'none' }}>{task.text}</span>
-                  <button onClick={() => persistTasks(tasks.filter((item) => item.id !== task.id))} aria-label="Aufgabe löschen" style={{ border: 0, background: 'transparent', color: 'var(--c-text-3)', cursor: 'pointer' }}>×</button>
-                </div>
-              ))}
-            </div>
-          </section>
+          <TodayTasks tasks={tasks} onChange={persistTasks} onOpenNotes={onOpenNotes} />
 
           <section style={cardStyle}>
             <h2 style={{ margin: '0 0 10px', fontSize: 15 }}>Tagesnotiz</h2>
